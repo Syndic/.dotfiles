@@ -261,7 +261,8 @@ exist here, and nothing else has it. Logic goes instead:
 Acceptable shell: an argv `command` task, a `subprocess` argv list without
 `shell=True`, a single-command workflow `run:` or `devcontainer.json` lifecycle
 command (neither a redirect such as `>> "$GITHUB_OUTPUT"` nor a `\` line
-continuation makes it two),
+continuation makes it two, but a comment line does: put step comments above
+`run:`),
 Dockerfile `RUN` lines, and running a third-party installer that ships
 only as a shell script (Homebrew's install and uninstall scripts). `home_source/`
 is the user's shell configuration, not project code, and is out of scope.

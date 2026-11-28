@@ -100,6 +100,7 @@ def runs_shell_dash_c(words: Sequence[str | None]) -> bool:
 
 
 _EXPRESSION = re.compile(r"\$\{\{.*?\}\}")
+_CONTINUATION = re.compile(r"(?<!\\)((?:\\\\)*)\\\n")  # an odd run of `\`: `\\` is an escaped backslash
 
 
 def _has_substitution(command: str) -> bool:
@@ -118,8 +119,9 @@ def _has_substitution(command: str) -> bool:
 
 
 def is_compound(command: str) -> bool:
-    """More than one command, as a shell would run the string. `${{ }}` expressions are ignored."""
-    command = _EXPRESSION.sub("x", command).replace("\\\n", " ")  # a trailing `\` continues the line
+    r"""A chaining operator, a substitution, or a second line once `\` continuations are joined.
+    `${{ }}` expressions are ignored."""
+    command = _CONTINUATION.sub(r"\1 ", _EXPRESSION.sub("x", command))
     if "\n" in command.strip() or _has_substitution(command):
         return True
     # Non-POSIX mode keeps quotes on tokens, so a quoted `'|'` is never read as an operator.
@@ -414,6 +416,7 @@ def test_runs_holding_more_than_one_command_are_flagged() -> None:
         "jobs:\n  a:\n    steps:\n"
         "      - run: |\n          one\n          two\n"
         "      - run: |\n          # why\n          pytest\n"
+        "      - run: |\n          echo a \\\\\n          rm b\n"
         "      - run: a && b\n"
         '      - run: "a\\nb"\n'
         "      - run: ./tests/run pull x > log 2>&1 &\n"
@@ -422,6 +425,7 @@ def test_runs_holding_more_than_one_command_are_flagged() -> None:
     assert workflow_run_findings("w.yml", text) == [
         "w.yml: compound run: `one`",
         "w.yml: compound run: `# why`",
+        "w.yml: compound run: `echo a \\\\`",
         "w.yml: compound run: `a && b`",
         "w.yml: compound run: `a`",
         "w.yml: compound run: `./tests/run pull x > log 2>&1 &`",
