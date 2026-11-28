@@ -6,6 +6,7 @@
     { "root": ".devcontainer" },
     { "root": "roles" },
     { "root": "unnatural-designs-agent-tools" },
+    { "root": "scratch" },
     { "root": ".", "pythonVersion": "3.9" }
   ]
 }
