@@ -77,8 +77,10 @@ def fetch_default(repo: Path, runner: Runner = run) -> tuple[str | None, str]:
     return f"origin/{match.group(1)}", ""
 
 
-def count(repo: Path, revs: str, runner: Runner = run) -> int:
-    return int(git(repo, "rev-list", "--count", revs, runner=runner).out.strip() or 0)
+def count(repo: Path, revs: str, runner: Runner = run) -> int | None:
+    """Commits in `revs`, or None if git can't resolve it."""
+    listed = git(repo, "rev-list", "--count", revs, runner=runner)
+    return int(listed.out) if listed.ok and listed.out.strip().isdigit() else None
 
 
 def dirty(repo: Path, *paths: str, runner: Runner = run) -> bool:
@@ -98,6 +100,8 @@ def check_implementer_branch(repo: Path, runner: Runner = run) -> Check:
         return Check("branch", UNVERIFIED, why)
     own = count(repo, f"{base}..HEAD", runner)
     behind = count(repo, f"HEAD..{base}", runner)
+    if own is None or behind is None:
+        return Check("branch", UNVERIFIED, f"couldn't compare HEAD with {base}")
     if own or dirty(repo, runner=runner):
         changes = f"{own} commit(s) of its own" if own else "uncommitted changes"
         return Check("branch", STALE, f"the branch has {changes}, so it may not start from {base}",
@@ -143,10 +147,11 @@ def check_plugin_checkout(plugin_root: Path, checkout: Path | None, base: str | 
         return Check("plugin", UNVERIFIED, why)
     fix = (f"the user runs `git -C {checkout} pull --ff-only`, then `/reload-plugins` "
            "(or starts a new session) and runs the command again")
-    if git(checkout, "rev-parse", "HEAD", runner=runner).out != \
-            git(checkout, "rev-parse", base, runner=runner).out:
-        behind = count(checkout, f"HEAD..{base}", runner)
-        own = count(checkout, f"{base}..HEAD", runner)
+    behind = count(checkout, f"HEAD..{base}", runner)
+    own = count(checkout, f"{base}..HEAD", runner)
+    if own is None or behind is None:
+        return Check("plugin", UNVERIFIED, f"couldn't compare {checkout}'s HEAD with {base}")
+    if own or behind:
         state = f"{behind} behind and {own} ahead of" if own else f"{behind} commit(s) behind"
         return Check("plugin", STALE, f"{checkout} is {state} {base}", "stop; " + fix)
     if dirty(checkout, str(plugin_root), runner=runner):

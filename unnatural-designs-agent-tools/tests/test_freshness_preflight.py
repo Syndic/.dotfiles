@@ -109,6 +109,13 @@ def test_implementer_branch_is_unverified_when_the_fetch_fails(origin: Path) -> 
     assert fp.check_implementer_branch(work).status == fp.UNVERIFIED
 
 
+def test_implementer_branch_is_unverified_when_the_default_branch_does_not_resolve(
+        origin: Path, monkeypatch) -> None:
+    work = clone(origin, "work")
+    monkeypatch.setattr(fp, "fetch_default", lambda repo, runner=fp.run: ("origin/ghost", ""))
+    assert fp.check_implementer_branch(work).status == fp.UNVERIFIED
+
+
 # --------------------------------------------------------------------------- #
 # Branch (reviewer)
 # --------------------------------------------------------------------------- #
@@ -199,6 +206,13 @@ def test_plugin_checkout_ignores_local_files_outside_the_plugin(plugin: Path) ->
 def test_plugin_checkout_is_unverified_when_the_fetch_fails(origin: Path, plugin: Path) -> None:
     git(plugin.parent, "remote", "set-url", "origin", str(origin.parent / "gone.git"))
     assert plugin_check(plugin).status == fp.UNVERIFIED
+
+
+def test_plugin_checkout_is_unverified_when_the_default_branch_does_not_resolve(
+        plugin: Path) -> None:
+    checkout, _, _ = fp.plugin_checkout(plugin)
+    check = fp.check_plugin_checkout(plugin, checkout, "origin/ghost", "")
+    assert check.status == fp.UNVERIFIED
 
 
 def test_plugin_outside_a_git_checkout_is_unverified(tmp_path: Path) -> None:
