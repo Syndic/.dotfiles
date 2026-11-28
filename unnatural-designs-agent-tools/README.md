@@ -43,7 +43,9 @@ unchanged.
 
 `implement-work-item` starts both reviewers in the same step, with the same handoff: the work
 item verbatim, the user's decisions about it, and the claim check. Both share the
-implementer's checkout and only read it.
+implementer's checkout and only read it. Each reviewer ends every turn with a verdict line,
+`VERDICT: AGREE` or `VERDICT: <n> OPEN`. A round is the implementer's dispositions going out
+and both reviewers' verdicts coming back; Round 1 is the reviewers' first pass.
 
 - **Lockstep rounds.** Every round goes to both reviewers, and the implementer answers no
   finding until both verdicts are in, so each `VERDICT: AGREE` refers to the same head. In
@@ -86,7 +88,8 @@ the run either; the implementer quotes the user's words to the reviewers.
   it, because it is the user's live install.
 - **`skill`.** The body this session loaded for the running skill must match its `SKILL.md`
   on that default branch. The script reads the load from the session's transcript
-  (`$CLAUDE_CODE_SESSION_ID` under `$CLAUDE_CONFIG_DIR/projects/`), so it catches a checkout
+  (`$CLAUDE_CODE_SESSION_ID` under `$CLAUDE_CONFIG_DIR/projects/`, default
+  `~/.claude/projects/`), so it catches a checkout
   pulled after the session loaded its skills. Placeholders such as `$ARGUMENTS` are matched
   as wildcards.
 - **`devcontainer`.** A devcontainer running for the checkout (matched by its
