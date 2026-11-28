@@ -25,7 +25,9 @@ It prints JSON with a `status` per check (`ok`, `stale` or `unverified`), a
 `detail` and, for a stale one, an `action`. Never move a branch or rebuild the
 devcontainer yourself: the implementer owns both.
 
-- **Any `stale` check:** stop. Review nothing. End your turn with
+- **A `stale` check the work item quotes the user accepting by name:**
+  continue, and name it in Round 1's final message.
+- **Any other `stale` check:** stop. Review nothing. End your turn with
   `VERDICT: 1 OPEN` and one finding, `preflight`, giving each stale check's
   `detail` and `action`.
 - **`unverified` checks:** continue, and name them in Round 1's final message.
@@ -174,8 +176,9 @@ a round: resolve those threads and end your turn with the verdict line.
 
 When the implementer runs you as a subagent (no session tools, for example in
 the CLI), you can't start a nested isolated subagent. Do Round 1's step 1
-yourself instead: call `EnterWorktree`, then apply step 2.1's isolation check to
-where you are. If `EnterWorktree` fails or the check fails, stop with the
+yourself instead: call `EnterWorktree` with `name: "agent-cleanup-<pr-number>"`
+(the name step 2.1's check looks for), then apply that isolation check to where
+you are. If `EnterWorktree` fails or the check fails, stop with the
 `isolation` finding and run nothing. Otherwise follow steps 2.2 to 2.6, then
 `ExitWorktree` with the worktree removed, and do step 1.4's leftover check from
 your original checkout. The implementer runs you after the correctness

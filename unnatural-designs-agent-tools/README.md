@@ -70,9 +70,11 @@ implementer's checkout and only read it.
 and of both reviewer skills, before any code or work item is read. It uses only the standard
 library. It changes nothing: it prints a JSON report, one entry per check, each `ok`, `stale`
 (with the action it calls for) or `unverified` (it couldn't tell, for example offline). The
-skill acts on the report: a stale result stops the run, except a branch with nothing of its
-own (fast-forwarded) and a stale devcontainer (rebuilt). An unverified one is named and the
-run continues.
+skill acts on the report: a stale result stops the run, except, for the implementer, a branch
+with nothing of its own (fast-forwarded) and a stale devcontainer (rebuilt). Reviewers stop on
+every stale result. An unverified one is named and the run continues. A stale check the user
+has accepted by name, such as while testing an unmerged change to these skills, doesn't stop
+the run either; the implementer quotes the user's words to the reviewers.
 
 - **`branch`.** For the implementer, after a fetch: a branch with commits of its own or
   uncommitted changes stops the run; one that is only behind `origin/<default>` is

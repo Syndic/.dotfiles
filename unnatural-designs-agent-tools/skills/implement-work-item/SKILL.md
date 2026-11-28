@@ -52,6 +52,12 @@ It prints JSON with a `status` per check (`ok`, `stale` or `unverified`), a
 An `unverified` check doesn't stop the run: say so in one line, and name it in
 the PR body's validation notes.
 
+Go past a stale check only when the user has accepted that named check in this
+conversation, for example while testing an unmerged change to these skills from
+the plugin's checkout. Quote their words in both reviewers' handoff (step 3.1),
+naming the checks, so the reviewers can go past them too, and record the
+override in the PR body's validation notes.
+
 ## 1. Understand the work before touching code
 
 1. If the argument names an issue or PR, read it in full with `gh` (body and
@@ -177,8 +183,12 @@ characters), handle what woke you, then check step 5's condition:
      head SHAs, and each reviewer's thread ids.
 - **A reviewer reports `preflight`, `isolation` or `head moved`.** That finding
   isn't the PR's. Tell the user what the reviewer reported and wait. Once they
-  say it's fixed, message that reviewer to run its preflight again and redo
-  Round 1.
+  say it's fixed:
+  - for a stale `plugin` or `skill`, the reviewer's loaded skill refreshes only
+    when its command runs again, so ask the user to rerun that command in the
+    reviewer's session (or start a new reviewer);
+  - otherwise, message that reviewer to run its preflight again and redo
+    Round 1.
 - **Both verdicts are `AGREE`, but a thread waits on a joiner.** Once the joiner
   has replied `Satisfied`, message the thread's opener that every joiner on those
   thread ids is satisfied. That message isn't a round; its verdict comes back as
