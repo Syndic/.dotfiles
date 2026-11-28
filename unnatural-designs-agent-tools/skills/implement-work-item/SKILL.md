@@ -155,6 +155,8 @@ characters), handle what woke you, then check step 5's condition:
   (GraphQL `pullRequest.reviewThreads`). `SendMessage` the cleanup reviewer that
   the correctness reviewer's Round 1 has ended, with the PR head SHA and the
   correctness thread ids. That message isn't a round. Fix nothing yet.
+- **A reviewer's turn ended with no `VERDICT:` line** (it's waiting on its own
+  subagent). That isn't a verdict: wait.
 - **The cleanup reviewer's turn ended with `Not posted yet`.** That isn't its
   Round 1 verdict. If you've already sent it the Round 1 message, send it again;
   otherwise wait.

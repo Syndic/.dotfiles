@@ -80,8 +80,9 @@ The implementer names each reviewer's thread ids in its messages.
    for the base SHA. Note your own checkout's path (`git rev-parse
    --show-toplevel`).
 2. Start one subagent with the `Agent` tool: `general-purpose`,
-   `isolation: "worktree"`, in the foreground. Its prompt holds the head SHA, the
-   base SHA, your checkout's path and these steps:
+   `isolation: "worktree"`. Don't end your turn until its report arrives: it may
+   run in the background, and a turn you end early carries no verdict. Its
+   prompt holds the head SHA, the base SHA, your checkout's path and these steps:
    1. **Check the isolation before anything else.** `git rev-parse
       --show-toplevel` must be a path containing `/.claude/worktrees/agent-`
       and must not be your checkout's path. If either fails (the worktree
@@ -111,7 +112,10 @@ The implementer names each reviewer's thread ids in its messages.
 
 One finding per distinct concern: its angle (reuse, simplification, efficiency
 or altitude), the `file:line` in the PR head it applies to, a summary of what to
-change and why, and the diff hunks that make the change. Drop any change that
+change and why, and the diff that makes the change. Give each diff against the
+head you reviewed, in a form `git apply` takes as written, with its `---`, `+++`
+and `@@` lines. If the right cleanup depends on how a correctness finding gets
+fixed, give one complete diff per likely fix. Drop any change that
 would remove something the work item asks for, or that alters behavior.
 
 ### 3. Wait for the correctness reviewer
