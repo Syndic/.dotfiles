@@ -66,12 +66,10 @@ PENDING_PORTS = {
     '`echo "value=$(roles/homebrew/molecule/image-tag.sh)" >> "$GITHUB_OUTPUT"`': "#178",
     '.github/workflows/tests.yml: compound run: `./tests/run pull ${{ matrix.role }} > "$RUNNER_TEMP/pull.log" 2>&1 &`':
         "#178",
-    ".github/workflows/devcontainer.yml: multi-line run: `set -euo pipefail`": "#178",
-    '.github/workflows/tests.yml: multi-line run: `uv venv --python 3.9.6 "$RUNNER_TEMP/venv-baseline"`': "#178",
-    ".github/workflows/tests.yml: multi-line run: "
-    "`uv pip install --system -r lint-requirements.txt -r molecule-requirements.txt \\`": "#178",
-    ".github/workflows/tests.yml: multi-line run: `ansible-galaxy collection install -r requirements.yml`": "#178",
-    ".github/workflows/tests.yml: multi-line run: `result='${{ needs.molecule.result }}'`": "#178",
+    ".github/workflows/devcontainer.yml: compound run: `set -euo pipefail`": "#178",
+    '.github/workflows/tests.yml: compound run: `uv venv --python 3.9.6 "$RUNNER_TEMP/venv-baseline"`': "#178",
+    ".github/workflows/tests.yml: compound run: `ansible-galaxy collection install -r requirements.yml`": "#178",
+    ".github/workflows/tests.yml: compound run: `result='${{ needs.molecule.result }}'`": "#178",
 }
 
 
@@ -121,7 +119,7 @@ def _has_substitution(command: str) -> bool:
 
 def is_compound(command: str) -> bool:
     """More than one command, as a shell would run the string. `${{ }}` expressions are ignored."""
-    command = _EXPRESSION.sub("x", command)
+    command = _EXPRESSION.sub("x", command).replace("\\\n", " ")  # a trailing `\` continues the line
     if "\n" in command.strip() or _has_substitution(command):
         return True
     # Non-POSIX mode keeps quotes on tokens, so a quoted `'|'` is never read as an operator.
@@ -238,17 +236,13 @@ def python_shell_findings(path: str, text: str) -> list[str]:
 
 
 def workflow_run_findings(path: str, text: str) -> list[str]:
-    """A `run:` that isn't one command: a block scalar (`|` or `>`), or a line chaining commands."""
+    """A `run:` holding more than one command, in any YAML style; named by its first line."""
     found = []
     for node in _yaml_nodes_in(text):
         run = _mapping(node).get("run") if isinstance(node, yaml.MappingNode) else None
-        if not isinstance(run, yaml.ScalarNode):
-            continue
-        if run.style in ("|", ">"):
+        if isinstance(run, yaml.ScalarNode) and is_compound(run.value):
             first = next((line.strip() for line in run.value.splitlines() if line.strip()), "")
-            found.append(f"{path}: multi-line run: `{first}`")
-        elif is_compound(run.value):
-            found.append(f"{path}: compound run: `{run.value}`")
+            found.append(f"{path}: compound run: `{first}`")
     return found
 
 
@@ -415,21 +409,21 @@ def test_python_argv_and_strings_pass(source: str) -> None:
     assert python_shell_findings("x.py", source) == []
 
 
-def test_multi_line_and_compound_runs_are_flagged() -> None:
+def test_runs_holding_more_than_one_command_are_flagged() -> None:
     text = (
         "jobs:\n  a:\n    steps:\n"
         "      - run: |\n          one\n          two\n"
-        "      - run: >-\n          folded \\\n          line\n"
+        "      - run: |\n          # why\n          pytest\n"
         "      - run: a && b\n"
         '      - run: "a\\nb"\n'
         "      - run: ./tests/run pull x > log 2>&1 &\n"
         '      - run: echo "v=$(date)" >> "$GITHUB_OUTPUT"\n'
     )
     assert workflow_run_findings("w.yml", text) == [
-        "w.yml: multi-line run: `one`",
-        "w.yml: multi-line run: `folded \\ line`",
+        "w.yml: compound run: `one`",
+        "w.yml: compound run: `# why`",
         "w.yml: compound run: `a && b`",
-        "w.yml: compound run: `a\nb`",
+        "w.yml: compound run: `a`",
         "w.yml: compound run: `./tests/run pull x > log 2>&1 &`",
         'w.yml: compound run: `echo "v=$(date)" >> "$GITHUB_OUTPUT"`',
     ]
@@ -445,6 +439,8 @@ def test_single_command_runs_pass() -> None:
         "      - run: tr '|' ','\n"
         "      - run: echo \";\"\n"
         "      - run: echo '$(x)' '`y`'\n"
+        "      - run: |\n          uv pip install -r a.txt \\\n            -r b.txt\n"
+        "      - run: >-\n          folded \\\n          line\n"
         "      - uses: some/action@v1\n        with:\n          args: |\n            not a run\n"
     )
     assert workflow_run_findings("w.yml", text) == []
@@ -467,6 +463,7 @@ def test_single_devcontainer_commands_and_argv_lists_pass() -> None:
         '  "postCreateCommand": ["uv", "run", "a && b"],\n'
         '  "mounts": ["source=${localWorkspaceFolder}/x,target=/x;y", "a // not a comment",],\n'
         '  "postAttachCommand": "tool > log 2>&1",\n'
+        '  "updateContentCommand": "tool \\\\\\n  --flag",\n'
         '  "postStartCommand": "tool", // a comment after the trailing comma\n'
         "}\n"
     )
