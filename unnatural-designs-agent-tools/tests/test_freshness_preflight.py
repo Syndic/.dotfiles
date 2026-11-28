@@ -259,6 +259,8 @@ def test_loaded_skill_is_unverified_without_a_record_of_the_load(
     ("Do $ARGUMENTS now.", "Do 194 later.", False),
     ("\nFirst.\n\nSecond.\n", "First.\n\nSecond.", True),
     ("First. Second.", "Second. First.", False),
+    ("A $ARGUMENTS\n\n## Kept\n", "A 1\n\n## Kept\n\n## Removed later\nold\n", False),
+    ("A $ARGUMENTS B", "Extra A 1 B", False),
 ])
 def test_matches_loaded(body: str, loaded: str, expected: bool) -> None:
     assert fp.matches_loaded(body, loaded) is expected

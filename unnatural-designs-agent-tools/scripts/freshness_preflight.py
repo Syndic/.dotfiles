@@ -165,15 +165,9 @@ def skill_body(text: str) -> str:
 
 
 def matches_loaded(body: str, loaded: str) -> bool:
-    """Whether `loaded` is `body` with its placeholders substituted."""
-    pos = 0
-    for chunk in PLACEHOLDER.split(body.strip()):
-        chunk = chunk.strip()
-        found = loaded.find(chunk, pos)
-        if found == -1:
-            return False
-        pos = found + len(chunk)
-    return True
+    """Whether `loaded` is exactly `body` with its placeholders substituted."""
+    chunks = (re.escape(chunk.strip()) for chunk in PLACEHOLDER.split(body.strip()))
+    return re.fullmatch(".*?".join(chunks), loaded.strip(), re.DOTALL) is not None
 
 
 def strings(value: object) -> Iterable[str]:
