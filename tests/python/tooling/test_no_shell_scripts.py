@@ -63,7 +63,7 @@ PENDING_PORTS = {
     "`echo \"value=$(echo '${{ github.repository_owner }}' | tr '[:upper:]' '[:lower:]')\" >> \"$GITHUB_OUTPUT\"`":
         "#178",
     ".github/workflows/publish-molecule-images.yml: compound run: "
-    '`echo "value=$(roles/homebrew/molecule/image-tag.sh)" >> "$GITHUB_OUTPUT"`': "#178",
+    '`echo "value=$(roles/homebrew/molecule/image-tag.sh)" >> "$GITHUB_OUTPUT"`': "#173",
     '.github/workflows/tests.yml: compound run: `./tests/run pull ${{ matrix.role }} > "$RUNNER_TEMP/pull.log" 2>&1 &`':
         "#178",
     ".github/workflows/devcontainer.yml: compound run: `set -euo pipefail`": "#178",
