@@ -89,7 +89,8 @@ run continues.
   as wildcards.
 - **`devcontainer`.** A devcontainer running for the checkout (matched by its
   `devcontainer.local_folder` label) is stale if any file under `.devcontainer/`, or a root
-  `.devcontainer.json`, changed after the container was created. The action rebuilds it with
+  `.devcontainer.json`, changed after the container was created. Gitignored files (such as
+  `__pycache__/`) don't count. The action rebuilds it with
   `devcontainer up --remove-existing-container`.
 
 The Claude Code version isn't checked: a session can't update the app it runs in, and the

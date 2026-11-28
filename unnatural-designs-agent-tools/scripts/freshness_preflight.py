@@ -232,10 +232,12 @@ def check_loaded_skill(plugin_root: Path, skill: str, transcript: Path | None,
     return Check("skill", OK, f"the loaded {skill} matches {base}")
 
 
-def devcontainer_files(repo: Path) -> list[Path]:
-    files = [p for p in (repo / ".devcontainer").rglob("*") if p.is_file()]
-    root_json = repo / ".devcontainer.json"
-    return files + ([root_json] if root_json.is_file() else [])
+def devcontainer_files(repo: Path, runner: Runner = run) -> list[Path]:
+    """Tracked and untracked devcontainer files; ignored ones (`__pycache__/`) can't be sources."""
+    listed = git(repo, "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--",
+                 ".devcontainer", ".devcontainer.json", runner=runner)
+    paths = (repo / name for name in listed.out.split("\0") if name)
+    return [p for p in paths if p.is_file()]
 
 
 def parse_created(stamp: str) -> float:
@@ -245,7 +247,7 @@ def parse_created(stamp: str) -> float:
 
 
 def check_devcontainer(repo: Path, runner: Runner = run) -> Check:
-    files = devcontainer_files(repo)
+    files = devcontainer_files(repo, runner)
     if not files:
         return Check("devcontainer", OK, "the checkout has no devcontainer")
     ps = runner(["docker", "ps", "--filter", f"label=devcontainer.local_folder={repo}",

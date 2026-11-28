@@ -284,6 +284,8 @@ def test_find_transcript_searches_every_project(tmp_path: Path) -> None:
 
 def docker_runner(ids: list[str] | None, created: str = "2026-01-01T00:00:00.123456789Z"):
     def runner(argv: Sequence[str]) -> fp.Result:
+        if argv[0] == "git":
+            return fp.run(argv)
         if argv[:2] == ["docker", "ps"]:
             return fp.Result(1, "", "no daemon") if ids is None else fp.Result(0, "\n".join(ids))
         if argv[:2] == ["docker", "inspect"]:
@@ -293,6 +295,7 @@ def docker_runner(ids: list[str] | None, created: str = "2026-01-01T00:00:00.123
 
 
 def devcontainer_repo(tmp_path: Path, mtime: float) -> Path:
+    git(tmp_path, "init", "-q")
     config = tmp_path / ".devcontainer" / "devcontainer.json"
     config.parent.mkdir()
     config.write_text("{}")
@@ -315,7 +318,18 @@ def test_devcontainer_older_than_its_files_needs_a_rebuild(tmp_path: Path) -> No
     assert check.action == f"devcontainer up --workspace-folder {repo} --remove-existing-container"
 
 
+def test_devcontainer_ignores_gitignored_files(tmp_path: Path) -> None:
+    repo = devcontainer_repo(tmp_path, JAN_1 - 60)
+    (repo / ".gitignore").write_text("__pycache__/\n")
+    cache = repo / ".devcontainer" / "__pycache__" / "x.pyc"
+    cache.parent.mkdir()
+    cache.write_text("")
+    os.utime(cache, (JAN_1 + 60, JAN_1 + 60))
+    assert fp.check_devcontainer(repo, docker_runner(["c1"])).status == fp.OK
+
+
 def test_devcontainer_counts_a_root_devcontainer_json(tmp_path: Path) -> None:
+    git(tmp_path, "init", "-q")
     (tmp_path / ".devcontainer.json").write_text("{}")
     os.utime(tmp_path / ".devcontainer.json", (JAN_1 + 60, JAN_1 + 60))
     assert fp.check_devcontainer(tmp_path, docker_runner(["c1"])).status == fp.STALE
@@ -327,6 +341,7 @@ def test_devcontainer_none_running_is_ok(tmp_path: Path) -> None:
 
 
 def test_checkout_without_a_devcontainer_is_ok(tmp_path: Path) -> None:
+    git(tmp_path, "init", "-q")
     assert fp.check_devcontainer(tmp_path, docker_runner(None)).status == fp.OK
 
 
