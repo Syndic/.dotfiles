@@ -63,6 +63,9 @@ and both reviewers' verdicts coming back; Round 1 is the reviewers' first pass.
   once it is satisfied and every joiner has replied `Satisfied`. Reviewers prefix their hand-written
   comments with `**Correctness reviewer:**` or `**Cleanup reviewer (<angle>):**`, since every
   comment posts as the user.
+- **One channel to the user.** Reviewers report only to the implementer, which relays
+  whatever needs the user and sends a push notification whenever it waits on them. The
+  reviewer sessions are there to check in on, not to watch for notices.
 - **Escalation.** The implementer keeps a separate count of `VERDICT: <n> OPEN` rounds per
   reviewer; three in a row from one reviewer goes to the user.
 

@@ -43,8 +43,9 @@ devcontainer yourself: the implementer owns both.
   isolated worktree Round 1 describes, and those changes are thrown away. Your
   only writes are on the PR: review comments, thread replies and thread
   resolutions. Never merge it or enable auto-merge.
-- Report only by ending your turn, never by `SendMessage`. The implementer reads
-  your full final message.
+- Report only by ending your turn, never by `SendMessage`, and address it to
+  the implementer, never the user. The implementer reads your full final message
+  and tells the user whatever needs them.
 - Begin each turn's final message (and any wrap-up recap) with one verdict line:
   `VERDICT: AGREE` (no cleanup finding is open, and every thread you opened is
   resolved or waits only on a joiner's `Satisfied`) or `VERDICT: <n> OPEN`.
@@ -102,9 +103,10 @@ The implementer names each reviewer's thread ids in its messages.
    7. Never commit, push, comment or touch any other checkout.
 3. If its report says `ISOLATION FAILED`, or gives no worktree path under
    `.claude/worktrees/agent-`, post nothing. Check that your own checkout is
-   still clean (`git status --porcelain`); if it isn't, tell the user and leave
-   it as it is. End your turn with `VERDICT: 1 OPEN` and one finding,
-   `isolation`, quoting what the subagent reported.
+   still clean (`git status --porcelain`), and leave it as it is either way.
+   End your turn with `VERDICT: 1 OPEN` and one finding, `isolation`, quoting
+   what the subagent reported and, if your checkout isn't clean, its
+   `git status --porcelain` output.
 4. Leave nothing behind. If `git worktree list` still shows the subagent's path,
    run `git worktree remove --force <path>`. If its branch still exists, run
    `git branch -D <branch>`. Touch only that path and branch: other sessions'
@@ -135,8 +137,8 @@ reviewer's thread ids, and it doesn't count as a round.
 ### 4. Post, then end your turn
 
 1. If the message's head SHA isn't the head you ran `/simplify` on, post
-   nothing: tell the user, and end your turn with `VERDICT: 1 OPEN` and one
-   finding, `head moved`.
+   nothing. End your turn with `VERDICT: 1 OPEN` and one finding, `head moved`,
+   naming both SHAs.
 2. Read the correctness reviewer's threads (GraphQL
    `pullRequest.reviewThreads`, with each thread's comments). Per finding,
    either reply on the thread that covers the same concern, or post a new inline

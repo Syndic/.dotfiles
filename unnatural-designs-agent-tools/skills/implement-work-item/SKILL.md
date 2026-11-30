@@ -152,6 +152,10 @@ finding until both have returned a verdict for it. You then send one combined
 round, so both reviewers' next verdicts refer to the same head. A round is your
 dispositions going out and both verdicts coming back.
 
+The reviewers address nothing to the user, so whatever of theirs needs the user
+reaches them only through you. Whenever this step stops to wait on the user,
+send a one-line `PushNotification` first, then give the details in your message.
+
 Each time you're continued, read the full final message of any reviewer whose
 turn ended with `list_events` (the notice quotes only the first ~400
 characters), handle what woke you, then check step 5's condition:

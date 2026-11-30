@@ -46,8 +46,10 @@ devcontainer yourself: the implementer owns both.
 - Read only for code: no edits, commits, branch switches or pushes. Your only
   writes are on the PR: review comments, thread replies and thread resolutions.
   Never merge it or enable auto-merge; the user merges after their own review.
-- Report only by ending your turn, never by `SendMessage`. The implementer reads
-  your full final message, and each round should raise exactly one notice.
+- Report only by ending your turn, never by `SendMessage`, and address it to
+  the implementer, never the user. The implementer reads your full final
+  message, tells the user whatever needs them, and should get exactly one
+  notice per round.
 - Begin each turn's final message (and any wrap-up recap) with one verdict line:
   `VERDICT: AGREE` (the PR correctly addresses the work item, and every thread
   you opened is resolved or waits only on a joiner's `Satisfied`) or
