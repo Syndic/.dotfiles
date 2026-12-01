@@ -1,24 +1,62 @@
 ---
 name: implement-work-item
-description: Implement a triaged work item end to end — check the work item's claims and surface ambiguity before coding, ship it as a PR, then iterate with a separate review session (review-work-item) until both sessions agree, escalating disagreements to the user, and notify the user with a per-file summary once they agree, fixing CI failures the PR causes and surfacing unrelated ones. Never merges; the user does.
+description: Implement a triaged work item end to end — run a freshness preflight, check the work item's claims and surface ambiguity before coding, ship it as a PR, then iterate in lockstep with two review sessions, a correctness reviewer (correctness-review-work-item) and a cleanup reviewer (cleanup-review-work-item), until both agree, escalating disagreements to the user, and notify the user with a per-file summary once they agree, fixing CI failures the PR causes and surfacing unrelated ones. Never merges; the user does.
 argument-hint: <issue number or URL, or a description of the work>
 disable-model-invocation: true
 ---
 
 Implement this work item: $ARGUMENTS
 
-You are the **implementer**. A separate **reviewer** session checks your PR. You
-and the reviewer iterate until you both agree the PR correctly addresses the work
-item; the user decides anything you two disagree on.
+You are the **implementer**. Two separate reviewer sessions check your PR:
+
+- the **correctness reviewer** (`correctness-review-work-item`) judges whether the
+  PR correctly and completely addresses the work item, starting with
+  `/code-review --comment`;
+- the **cleanup reviewer** (`cleanup-review-work-item`) runs `/simplify` on the PR
+  in a throwaway worktree and reports reuse, simplification, efficiency and
+  altitude findings, each with the diff that makes it.
+
+You iterate with both until both agree; the user decides anything you and a
+reviewer disagree on.
 
 Never merge the PR, enable auto-merge, or offer to merge it. The user does a
 final review and merges it themself.
 
 Before step 2's PR, load the deferred tools this uses with one `ToolSearch`:
-`mcp__ccd_pr__set_monitor`, `mcp__ccd_session__start_session`, `mcp__ccd_session_mgmt__list_events` and
-`PushNotification`. If session tools aren't available here (for example in the
-CLI), skip step 3.1: do step 3.2, then stop, tell the user, and ask whether to
-run the review in a subagent instead.
+`mcp__ccd_pr__set_monitor`, `mcp__ccd_session__start_session`, `mcp__ccd_session_mgmt__list_events`,
+`SendMessage` and `PushNotification`. If session tools aren't available here (for
+example in the CLI), skip step 3.1: do step 3.2, then stop, tell the user, and ask
+whether to run both reviewers, the correctness reviewer and the cleanup reviewer,
+as subagents instead (step 3.3).
+
+## 0. Freshness preflight
+
+Before you read the work item or any code, run:
+
+```
+python3 "${CLAUDE_PLUGIN_ROOT}/scripts/freshness_preflight.py" --role implementer --skill implement-work-item
+```
+
+It prints JSON with a `status` per check (`ok`, `stale` or `unverified`), a
+`detail` and, for a stale one, an `action`. Act on each stale check:
+
+- **`branch`**: with the action `git merge --ff-only origin/<default>` (the branch
+  has nothing of its own and is behind), run it. With `stop and ask the user`
+  (the branch has commits of its own or uncommitted changes), stop and ask the
+  user how to proceed.
+- **`plugin`** or **`skill`**: stop, and tell the user the `detail` and the
+  `action`. Never pull the plugin's checkout yourself: it's the user's live
+  install.
+- **`devcontainer`**: run the action to rebuild it before any check runs in it.
+
+An `unverified` check doesn't stop the run: say so in one line, and name it in
+the PR body's validation notes.
+
+Go past a stale check only when the user has accepted that named check in this
+conversation, for example while testing an unmerged change to these skills from
+the plugin's checkout. Quote their words in both reviewers' handoff (step 3.1),
+naming the checks, so the reviewers can go past them too, and record the
+override in the PR body's validation notes.
 
 ## 1. Understand the work before touching code
 
@@ -39,7 +77,7 @@ run the review in a subagent instead.
    It runs in the background. Don't end your turn until its report arrives:
    keep working on step 1.1 meanwhile. A turn its report starts is one the app
    may refuse step 3.1's start from. Keep the report verbatim; step 3.1 passes it
-   to the reviewer.
+   to both reviewers.
 3. State, briefly: what you'll change, where, how you'll test it, and what's out
    of scope.
 4. List every ambiguity that would change *what* gets built — conflicting
@@ -64,25 +102,28 @@ run the review in a subagent instead.
 3. Commit (signed, per the repo's rules), push, and open a PR whose body links the
    work item and says how it was validated. Note the PR number.
 
-## 3. Start the reviewer, then the CI monitor
+## 3. Start both reviewers, then the CI monitor
 
-Start the reviewer before the monitor: turning on Auto-fix sends an automated
+Start the reviewers before the monitor: turning on Auto-fix sends an automated
 notice into the turn, after which the app has refused `user_asked` starts.
 
-1. Call `start_session` with `initiation: "user_asked"` (this command is the
-   user's request for it), `context: "fresh"`, `use_worktree: false` (it only
-   reads code), `name: "review-pr-<number>"`, a `title`, and:
+1. In one message, call `start_session` twice, once per reviewer, each with
+   `initiation: "user_asked"` (this command is the user's request for them),
+   `context: "fresh"`, `use_worktree: false` (both only read this checkout), a
+   `title`, and:
 
-   - `prompt`: `/unnatural-designs-agent-tools:review-work-item <number> <work item>`.
+   - `name`: `correctness-review-pr-<number>` or `cleanup-review-pr-<number>`.
+   - `prompt`: `/unnatural-designs-agent-tools:correctness-review-work-item <number> <work item>`
+     or `/unnatural-designs-agent-tools:cleanup-review-work-item <number> <work item>`.
      The work item is the link the user gave, or their text verbatim, plus every
      answer or decision the user has given about the work so far, verbatim. Never
-     your paraphrase, plan or summary: the reviewer exists to catch a misreading,
+     your paraphrase, plan or summary: the reviewers exist to catch a misreading,
      and your words would carry it over. After it, a line `Claim check:` and step
-     1.2's report, verbatim.
+     1.2's report, verbatim. Both reviewers get the same handoff.
    - `background` (80+ characters): the repo's conventions, and that the user
      decides disagreements. Leave out the work and your approach.
 
-   If the app refuses it, propose the same session with
+   If the app refuses a start, propose that session with
    `initiation: "own_initiative"` and the same `prompt` and `background`, and
    tell the user in one line the app's reason and that they need to start it
    from the card.
@@ -90,26 +131,72 @@ notice into the turn, after which the app has refused `user_asked` starts.
    with `auto_fix: true` and the PR's URL. If the call is denied, tell the user in
    one line that CI failures won't wake you until they turn on Auto-fix in the PR
    bar or allow the call.
+3. **Subagent path** (only when the user said yes to it at the top). Run each
+   reviewer as a `general-purpose` subagent whose prompt says it runs as a
+   subagent, gives its skill file
+   (`${CLAUDE_PLUGIN_ROOT}/skills/<name>/SKILL.md`) to read and follow, and
+   gives the arguments the session `prompt` above would. Run the correctness
+   reviewer through its Round 1 first, then the cleanup reviewer, which isolates
+   itself with `EnterWorktree` and stops if that fails. Later rounds continue
+   each with `SendMessage`; a subagent's reply is its final message. Then go to
+   step 4.
 
-Then end your turn. The app continues you when the reviewer finishes or CI fails;
+Then end your turn. The app continues you when a reviewer finishes or CI fails;
 don't poll. If the app stops continuing you (it holds notes after many in a row),
 the loop resumes from the held note on the user's next message.
 
-## 4. Iterate to agreement
+## 4. Iterate to agreement, in lockstep
 
-Each time you're continued, handle what woke you, then check step 5's condition:
+Rounds run in **lockstep**: every round goes to both reviewers, and you answer no
+finding until both have returned a verdict for it. You then send one combined
+round, so both reviewers' next verdicts refer to the same head. A round is your
+dispositions going out and both verdicts coming back.
 
-- **The reviewer's turn ended.**
-  1. Read its full final message with `list_events` (the notice quotes only the
-     first ~400 characters). On round 1, also read its review comments
-     (`gh api repos/{owner}/{repo}/pulls/<number>/comments`).
-  2. Decide each finding on its merits, never by deference: **accept** (fix it in
-     a new commit, never an amend, then validate and push) or **dispute** (explain
-     concretely why it's wrong or out of scope).
-  3. Reply on each of the reviewer's threads with its disposition (the fix commit,
-     or why it was dropped). The reviewer resolves threads, not you.
-  4. `SendMessage` the reviewer (its `local_…` id) every disposition, the fix
-     commits, and the old and new head SHAs.
+The reviewers address nothing to the user, so whatever of theirs needs the user
+reaches them only through you. Whenever this step stops to wait on the user,
+send a one-line `PushNotification` first, then give the details in your message.
+
+Each time you're continued, read the full final message of any reviewer whose
+turn ended with `list_events` (the notice quotes only the first ~400
+characters), handle what woke you, then check step 5's condition:
+
+- **The correctness reviewer's Round 1 ended.** Read its review comments
+  (`gh api repos/{owner}/{repo}/pulls/<number>/comments`) and its thread ids
+  (GraphQL `pullRequest.reviewThreads`). `SendMessage` the cleanup reviewer that
+  the correctness reviewer's Round 1 has ended, with the PR head SHA and the
+  correctness thread ids. That message isn't a round. Fix nothing yet.
+- **A reviewer's turn ended with no `VERDICT:` line** (it's waiting on its own
+  subagent). That isn't a verdict: wait.
+- **The cleanup reviewer's turn ended with `Not posted yet`.** That isn't its
+  Round 1 verdict. If you've already sent it the Round 1 message, send it again;
+  otherwise wait.
+- **A reviewer's verdict for the current round came in.** If the other's hasn't,
+  end your turn and wait. Once both are in:
+  1. Decide each finding, from either reviewer, on its merits, never by
+     deference: **accept** or **dispute** (explain concretely why it's wrong or
+     out of scope).
+  2. Fix each accepted finding in a new commit, never an amend. For a cleanup
+     finding, apply its diff from the cleanup reviewer's final message locally
+     (save it to a file, then `git apply -3`, since it's against the head that
+     reviewer reviewed), check the result, and commit it. Validate, then push.
+  3. Reply on every reviewer thread with its disposition (the fix commit, or why
+     it was dropped). Reviewers resolve threads, not you.
+  4. `SendMessage` **both** reviewers (their `local_…` ids) the same round:
+     every disposition, marked with the reviewer and thread id it answers (a
+     joined thread's disposition reaches both), the fix commits, the old and new
+     head SHAs, and each reviewer's thread ids.
+- **A reviewer reports `preflight`, `isolation` or `head moved`.** That finding
+  isn't the PR's. Tell the user what the reviewer reported and wait. Once they
+  say it's fixed:
+  - for a stale `plugin` or `skill`, the reviewer's loaded skill refreshes only
+    when its command runs again, so ask the user to rerun that command in the
+    reviewer's session (or start a new reviewer);
+  - otherwise, message that reviewer to run its preflight again and redo
+    Round 1.
+- **Both verdicts are `AGREE`, but a thread waits on a joiner.** Once the joiner
+  has replied `Satisfied`, message the thread's opener that every joiner on those
+  thread ids is satisfied. That message isn't a round; its verdict comes back as
+  usual.
 - **CI failed** on the latest commit. Read the failing logs and decide whether
   this PR caused it.
   - **Unrelated**: the same check also fails on the default branch's latest
@@ -117,37 +204,37 @@ Each time you're continued, handle what woke you, then check step 5's condition:
     this PR; surface it to the user with that evidence (in step 5's summary, or
     a brief `PushNotification` and message if you've already notified).
   - **Caused by the PR**: fix (new commit), validate, push, and send the fix to
-    the reviewer as a round.
+    both reviewers as a round.
 - **A merge conflict.** Bring the branch up to date only with the
   `unnatural-designs-agent-tools:update-pr-base` skill, which rebases (never
   `mcp__ccd_host__sync_with_base_branch`, which merges). It stops on conflicts:
   report them to the user and wait, and once they're resolved finish the skill's
-  remaining steps. Then validate, and send it to the reviewer as a round, saying
-  it was a rebase and giving the old and new base SHAs.
-- **A review comment the reviewer posted mid-round.** Ignore it and wait for its
+  remaining steps. Then validate, and send it to both reviewers as a round,
+  saying it was a rebase and giving the old and new base SHAs.
+- **A review comment a reviewer posted mid-round.** Ignore it and wait for its
   verdict.
 - **A message from the user.** Act on it, and relay any decision or new
-  requirement in it to the reviewer quoting their words, so the reviewer doesn't
-  flag it as a misreading.
+  requirement in it to both reviewers quoting their words, so neither flags it
+  as a misreading.
 
 **Escalate to the user** — stop iterating, present both positions side by side
-with each session's reasoning, and wait — when:
+with each session's reasoning, and wait — when, for either reviewer's findings:
 
-- a finding you disputed is still held by the reviewer after its reply (you
+- a finding you disputed is still held by that reviewer after its reply (you
   disagree on *whether* to address it), or
 - you agree it needs addressing but disagree on *how*, or
-- the reviewer returns `VERDICT: <n> OPEN` three rounds in a row (a round is
-  your dispositions going out and its verdict coming back) with no message from
-  the user in between (the loop isn't converging).
+- one reviewer returns `VERDICT: <n> OPEN` three rounds in a row with no message
+  from the user in between (the loop isn't converging). Keep a separate count
+  per reviewer.
 
-Relay the user's decision to the reviewer as above, then continue.
+Relay the user's decision to both reviewers as above, then continue.
 
 ## 5. Notify the user
 
 Notify the user as soon as all of these hold:
 
-- the reviewer's latest verdict is `VERDICT: AGREE` and you have nothing
-  outstanding;
+- **both** reviewers' latest verdicts are `VERDICT: AGREE`, every reviewer thread
+  is resolved, and you have nothing outstanding;
 - the branch is pushed, with the PR head at your local head; and
 - no required check on the PR head is failing because of this PR
   (`gh pr checks <number> --required`). Don't wait on pending checks (the app
@@ -160,13 +247,14 @@ summary for the user's review before merging:
 - **Per file** (from `git diff --stat origin/<default>...HEAD`): what changed and
   why, grouped by purpose when several files serve one change. Point at the parts
   most worth a careful look.
-- **Review outcome**: each finding, and whether it was fixed (commit) or dropped
-  (why, and who decided). Name any unresolved thread that isn't the reviewer's.
+- **Review outcome**: each finding, by reviewer, and whether it was fixed
+  (commit) or dropped (why, and who decided). Name any unresolved thread that
+  isn't a reviewer's.
 - **CI** on the PR head: required checks passed or still running; any
   non-required failure (and whether you're fixing it); any unrelated failure,
   with the evidence.
 - **Not verified**: anything no check covered, including any check the docs
-  require that you didn't run (step 2.2).
+  require that you didn't run (step 2.2) and any `unverified` preflight check.
 
 ## 6. After notifying
 
@@ -176,5 +264,5 @@ If the PR caused it, send a brief `PushNotification` and message saying you have
 work left, with a concise summary of what failed, fix it as in step 4, and
 notify again with a short update once step 5's conditions hold for the new head.
 
-Leave the reviewer session running, since a CI fix needs its review; the user
-archives it.
+Leave both reviewer sessions running, since a CI fix needs their review; the user
+archives them.

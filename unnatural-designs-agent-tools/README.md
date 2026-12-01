@@ -13,24 +13,96 @@ unchanged.
 
 ## Skills
 
-- **`implement-work-item`**: implements a triaged work item. It first has a subagent check the
-  work item's claims against the code, then stops to ask about any ambiguity before coding,
-  opens a PR, and iterates with a separate review session until both agree, bringing
-  disagreements to the user. Once they agree, it notifies the user with a per-file summary for
-  the merge review. It fixes CI failures the PR causes and surfaces unrelated ones to the user
-  rather than fixing them in the PR. It never merges; the user does, after their own review.
+- **`implement-work-item`**: implements a triaged work item. It runs the freshness preflight
+  first, has a subagent check the work item's claims against the code, then stops to ask about
+  any ambiguity before coding. It opens a PR and iterates with two review sessions, the
+  correctness reviewer and the cleanup reviewer, until both agree, bringing disagreements to
+  the user. Once they agree, it notifies the user with a per-file summary for the merge review.
+  It fixes CI failures the PR causes and surfaces unrelated ones to the user rather than fixing
+  them in the PR. It never merges; the user does, after their own review.
   User-invoked only (`disable-model-invocation`). It turns on Auto-fix
   with `mcp__ccd_pr__set_monitor`; in auto mode, add that to `permissions.allow` or the call
   can be denied.
-- **`review-work-item`**: the reviewer half. `implement-work-item` starts a session with it,
-  passing the work item and the claim check verbatim. It runs `/code-review --comment`, reads
+- **`correctness-review-work-item`**: the **correctness reviewer**. It judges whether the PR
+  correctly and completely addresses the work item: it runs `/code-review --comment`, reads
   changed docs as a newcomer would, re-checks each round's fixes, and replies to and resolves
   its own threads. User-invoked only, as the session's starting prompt.
+- **`cleanup-review-work-item`**: the **cleanup reviewer**. In Round 1 it runs `/simplify`
+  (reuse, simplification, efficiency, altitude) in an isolated subagent worktree at the PR
+  head, throws the applied changes away, and posts each finding as a summary once the
+  correctness reviewer's Round 1 is in. Its final message carries each finding's diff, which
+  the implementer applies locally. Later rounds re-check the fixes. User-invoked only, as the
+  session's starting prompt.
 - **`update-pr-base`**: rebases the current branch onto its PR's base branch (falling back to
   the repo's default branch, or a base you pass), checks that commits are still signed, then
   force-pushes with lease. It never merges, and stops for the user on any conflict.
 - **`dev-cleanup`**: reaps what archived sessions leave behind, across the whole machine. It is
   user-invoked only (`disable-model-invocation`), and has no hooks or schedules.
+
+## Reviewing a work item
+
+`implement-work-item` starts both reviewers in the same step, with the same handoff: the work
+item verbatim, the user's decisions about it, and the claim check. Both share the
+implementer's checkout and only read it. Each reviewer ends every turn with a verdict line,
+`VERDICT: AGREE` or `VERDICT: <n> OPEN`. A round is the implementer's dispositions going out
+and both reviewers' verdicts coming back; Round 1 is the reviewers' first pass.
+
+- **Lockstep rounds.** Every round goes to both reviewers, and the implementer answers no
+  finding until both verdicts are in, so each `VERDICT: AGREE` refers to the same head. In
+  Round 1, the cleanup reviewer runs `/simplify` straight away but posts nothing until the
+  implementer tells it the correctness reviewer's Round 1 has ended. `/simplify` runs in
+  Round 1 only.
+- **Isolation.** `/simplify` always applies its fixes. So it runs in a subagent started with
+  `isolation: "worktree"`, which detaches at the PR head, reports the diff, and discards it, so
+  the worktree is removed. Claude Code tells an isolated agent to continue in place if its
+  worktree can't be made; the subagent instead stops without running `/simplify`. The cleanup
+  reviewer removes any worktree or `worktree-agent-*` branch its subagent left behind.
+- **Shared threads.** A reviewer whose finding covers the same concern as the other's thread
+  replies there instead of opening a new one, and tracks the thread by id as its own finding.
+  It replies `Satisfied` once the fix covers its concern. The opener resolves the thread only
+  once it is satisfied and every joiner has replied `Satisfied`. Reviewers prefix their hand-written
+  comments with `**Correctness reviewer:**` or `**Cleanup reviewer (<angle>):**`, since every
+  comment posts as the user.
+- **One channel to the user.** Reviewers report only to the implementer, which relays
+  whatever needs the user and sends a push notification whenever it waits on them. The
+  reviewer sessions are there to check in on, not to watch for notices.
+- **Escalation.** The implementer keeps a separate count of `VERDICT: <n> OPEN` rounds per
+  reviewer; three in a row from one reviewer goes to the user.
+
+## Freshness preflight
+
+`scripts/freshness_preflight.py` runs on the host as the first step of `implement-work-item`
+and of both reviewer skills, before any code or work item is read. It uses only the standard
+library. It changes nothing: it prints a JSON report, one entry per check, each `ok`, `stale`
+(with the action it calls for) or `unverified` (it couldn't tell, for example offline). The
+skill acts on the report: a stale result stops the run, except, for the implementer, a branch
+with nothing of its own (fast-forwarded) and a stale devcontainer (rebuilt). Reviewers stop on
+every stale result. An unverified one is named and the run continues. A stale check the user
+has accepted by name, such as while testing an unmerged change to these skills, doesn't stop
+the run either; the implementer quotes the user's words to the reviewers.
+
+- **`branch`.** For the implementer, after a fetch: a branch with commits of its own or
+  uncommitted changes stops the run; one that is only behind `origin/<default>` is
+  fast-forwarded. For a reviewer (`--pr`): local HEAD must be the PR's head, with no local
+  changes. Reviewers never move a branch.
+- **`plugin`.** The checkout the running plugin was loaded from must be at its remote's
+  default branch after a fetch, with no local changes in the plugin folder. The fix is the
+  user's: `git pull --ff-only`, then `/reload-plugins` or a new session. The skill never pulls
+  it, because it is the user's live install.
+- **`skill`.** The body this session loaded for the running skill must match its `SKILL.md`
+  on that default branch. The script reads the load from the session's transcript
+  (`$CLAUDE_CODE_SESSION_ID` under `$CLAUDE_CONFIG_DIR/projects/`, default
+  `~/.claude/projects/`), so it catches a checkout
+  pulled after the session loaded its skills. Placeholders such as `$ARGUMENTS` are matched
+  as wildcards.
+- **`devcontainer`.** A devcontainer running for the checkout (matched by its
+  `devcontainer.local_folder` label) is stale if any file under `.devcontainer/`, or a root
+  `.devcontainer.json`, changed after the container was created. Gitignored files (such as
+  `__pycache__/`) don't count. The action rebuilds it with
+  `devcontainer up --remove-existing-container`.
+
+The Claude Code version isn't checked: a session can't update the app it runs in, and the
+app announces its own updates.
 
 ## dev-cleanup design
 
