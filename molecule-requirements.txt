@@ -5,7 +5,7 @@
 # ansible-core, not `ansible` — see CLAUDE.md "Galaxy collections come from
 # requirements files, not a bundle". docker + requests are the Python libs
 # community.docker's container modules import; molecule doesn't pull them.
-ansible-core==2.22.0
+ansible-core==2.22.1
 molecule==26.11.1
 molecule-plugins[docker]==26.11.0
 docker==7.2.0
