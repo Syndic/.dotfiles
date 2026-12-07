@@ -3,8 +3,8 @@ name: Devcontainer
 
 # Build the devcontainer and smoke-test the toolchain it ships. Catches breakage from
 # Renovate-driven bumps to the Debian base, the `features` block (git/docker-in-docker/
-# etc.), the pinned `uv` image, or the apt `bats` install in the Dockerfile before
-# someone hits it locally.
+# etc.), the pinned `uv` image, the uv project post-create.sh syncs, or the apt `bats`
+# install in the Dockerfile before someone hits it locally.
 # The workflow always runs so the status check always reports — a trigger-level `paths:`
 # filter would skip the workflow entirely on unrelated PRs, leaving a required check
 # permanently pending. Path filtering happens inside the job instead.
@@ -43,7 +43,8 @@ jobs:
             exit 0
           fi
           if git diff --name-only "$base...HEAD" \
-              | grep -Eq '^\.devcontainer/|^\.github/workflows/devcontainer\.yml$'; then
+              | grep -Eq -e '^\.devcontainer/' -e '^\.github/workflows/devcontainer\.yml$' \
+                  -e '^(pyproject\.toml|uv\.lock|\.python-version)$'; then
             echo "changed=true" | tee -a "$GITHUB_OUTPUT"
           else
             echo "changed=false" | tee -a "$GITHUB_OUTPUT"
@@ -56,7 +57,7 @@ jobs:
         uses: devcontainers/ci@513af61f4de4f75d37e4438f184ba4358f0fc1ca # v0.3.1900000450
         with:
           push: never
-          # Asserts the default python3 is ~/.venv-tooling's (remoteEnv) and the
+          # Asserts the default python3 is ~/.venv-tooling's (remoteEnv), uv targets it, and the
           # baseline venv is still the pinned 3.9.x (a bump of the frozen pin would fail
           # here). `bats` confirms the Dockerfile apt install; `pytest` (both
           # runs)/`pre-commit`/`ansible`/`ansible-lint`/`molecule` confirm post-create.sh
@@ -69,6 +70,7 @@ jobs:
           runCmd: |
             set -euo pipefail
             test "$(python3 -c 'import sys; print(sys.prefix)')" = "$HOME/.venv-tooling"
+            test "$UV_PROJECT_ENVIRONMENT" = "$HOME/.venv-tooling"
             ~/.venv-baseline/bin/python --version | grep '^Python 3\.9\.'
             bats --version
             test "$(command -v pytest)" = "$HOME/.venv-tooling/bin/pytest"

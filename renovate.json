@@ -25,20 +25,13 @@
   },
   "packageRules": [
     {
-      "description": "Disable the github-actions manager's built-in extraction of setup-python's `python-version` in tests.yml; the annotated customManager owns those pins. See CLAUDE.md's 'Python 3.9 pin' section.",
-      "matchManagers": ["github-actions"],
-      "matchDepNames": ["python"],
-      "matchFileNames": [".github/workflows/tests.yml"],
-      "enabled": false
-    },
-    {
       "description": "Disable the github-actions manager's built-in extraction of setup-uv's `version:` (github-releases astral-sh/uv); the docker customManager owns that pin. See CLAUDE.md's 'Dependency updates' section.",
       "matchManagers": ["github-actions"],
       "matchPackageNames": ["astral-sh/uv"],
       "enabled": false
     },
     {
-      "description": "Keep the cross-repo commit-file-via-app action floating on @main; helpers:pinGitHubActionDigestsToSemver would otherwise SHA-pin it. Deliberate — see CLAUDE.md's 'Devcontainer lock regeneration' section.",
+      "description": "Keep the cross-repo commit-file-via-app action floating on @main; helpers:pinGitHubActionDigestsToSemver would otherwise SHA-pin it. Deliberate — see CLAUDE.md's 'Lock regeneration on Renovate PRs' section.",
       "matchPackageNames": ["Syndic/unnatural_designs"],
       "pinDigests": false
     },
@@ -93,26 +86,8 @@
     },
     {
       "customType": "regex",
-      "description": "Keep the devcontainer's tooling-Python pin (`tooling_python` in post-create.sh) current. Only the annotated assignment is matched, so the frozen 3.9.6 in the same file is never touched.",
-      "managerFilePatterns": ["/^\\.devcontainer/post-create\\.sh$/"],
-      "matchStrings": [
-        "# renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+)\\s*\\n\\s*tooling_python='(?<currentValue>[^']+)'"
-      ],
-      "versioningTemplate": "python"
-    },
-    {
-      "customType": "regex",
-      "description": "Keep the tooling-Python CI jobs' pins (each annotated `python-version` under setup-python) current — should track the devcontainer's `tooling_python` (post-create.sh) so local dev and CI agree on the interpreter.",
-      "managerFilePatterns": ["/^\\.github/workflows/tests\\.yml$/"],
-      "matchStrings": [
-        "# renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+)\\s*\\n\\s*python-version: '(?<currentValue>[^']+)'"
-      ],
-      "versioningTemplate": "python"
-    },
-    {
-      "customType": "regex",
-      "description": "Keep CI's setup-uv `version:` pin (tests.yml) in step with the devcontainer's uv image. See CLAUDE.md's 'Dependency updates' section.",
-      "managerFilePatterns": ["/^\\.github/workflows/tests\\.yml$/"],
+      "description": "Keep every workflow's setup-uv `version:` pin in step with the devcontainer's uv image. See CLAUDE.md's 'Dependency updates' section.",
+      "managerFilePatterns": ["/^\\.github/workflows/[^/]+\\.ya?ml$/"],
       "matchStrings": [
         "# renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+)\\s*\\n\\s*version: '(?<currentValue>[^']+)'"
       ],
@@ -120,7 +95,7 @@
     },
     {
       "customType": "regex",
-      "description": "Keep tests/run's shebang Python pin current — should track `tooling_python` (post-create.sh) and the molecule CI job's `python-version` (tests.yml) so the dev tooling, local lint, and CI all run under the same interpreter.",
+      "description": "Keep tests/run's shebang Python pin current. It must match .python-version (the pyenv manager's), which the python-minor carve-out groups it with. See CLAUDE.md's 'Python 3.9 pin' section.",
       "managerFilePatterns": ["/^tests/run$/"],
       "matchStrings": [
         "^#!/usr/bin/env python(?<currentValue>\\d+\\.\\d+)\\s*\\n# renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+)"

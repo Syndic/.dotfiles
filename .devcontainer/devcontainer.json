@@ -43,7 +43,10 @@
   "postCreateCommand": ".devcontainer/post-create.sh",
   "postStartCommand": ".devcontainer/post-start.sh",
   "containerEnv": {
-    "SSH_AUTH_SOCK": "/run/host-services/ssh-auth.sock"
+    "SSH_AUTH_SOCK": "/run/host-services/ssh-auth.sock",
+    // Every uv project command in the container (post-create.sh's `uv sync` included)
+    // targets the tooling venv, never a .venv in the workspace.
+    "UV_PROJECT_ENVIRONMENT": "/home/vscode/.venv-tooling"
   },
   // The tooling venv post-create.sh builds is the default Python; the baseline venv is
   // called by path. Keep in sync with that file.

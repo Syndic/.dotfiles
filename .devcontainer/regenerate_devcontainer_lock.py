@@ -5,7 +5,7 @@ Renovate rewrites a feature's version tag in devcontainer.json but never updates
 the lock (Mend-hosted Renovate can't run postUpgradeTasks). This script closes
 that gap: it re-resolves the current config with the devcontainer CLI and rewrites
 only the entries whose reference actually changed, leaving unchanged references at
-their committed digest. See CLAUDE.md "Devcontainer lock regeneration" for the full
+their committed digest. See CLAUDE.md "Lock regeneration on Renovate PRs" for the full
 mechanism (why upgrade+reconcile rather than a plain build, the pinning policy, and
 the signed-commit workflow that runs this in CI).
 

@@ -6,8 +6,10 @@ import re
 import shlex
 import shutil
 import subprocess
+import sys
 import sysconfig
 import textwrap
+import tomllib
 from pathlib import Path, PurePosixPath
 
 import pytest
@@ -205,7 +207,7 @@ _PINNED_USES_RE = re.compile(
 _FULL_SEMVER_RE = re.compile(r"^v?\d+\.\d+\.\d+$")
 
 # The one `uses:` that floats by design; renovate.json carries the matching
-# `pinDigests: false` carve-out. See CLAUDE.md "Devcontainer lock regeneration".
+# `pinDigests: false` carve-out. See CLAUDE.md "Lock regeneration on Renovate PRs".
 _UNPINNED_ACTION_ALLOWLIST = {"Syndic/unnatural_designs/.github/actions/commit-file-via-app"}
 
 
@@ -622,13 +624,13 @@ def test_ci_pulls_the_homebrew_image_tag_the_publish_workflow_pushes() -> None:
 
 
 def test_molecule_ci_prepulls_images_before_the_installs() -> None:
-    """The background pull only saves time if it starts before the pip
-    install it overlaps. See CLAUDE.md "Tests"."""
+    """The background pull only saves time if it starts before the
+    `uv sync` it overlaps. See CLAUDE.md "Tests"."""
     tests_yml = (REPO_ROOT / ".github" / "workflows" / "tests.yml").read_text()
     pull = tests_yml.find("- run: ./tests/run pull ${{ matrix.role }}")
-    install = tests_yml.find("- run: uv pip install --system -r molecule-requirements.txt")
+    install = tests_yml.find("- run: uv sync --locked --active --no-default-groups --group molecule")
     assert pull != -1, "molecule job no longer pre-pulls images"
-    assert install != -1, "molecule job's pip install step moved"
+    assert install != -1, "molecule job's uv sync step moved"
     assert pull < install
     pull_line = tests_yml[pull:].splitlines()[0]
     assert pull_line.rstrip().endswith("&"), "pre-pull must run in the background"
@@ -784,12 +786,12 @@ def _precommit_hooks() -> dict:
 
 def test_precommit_lint_hooks_run_the_pinned_venv_tools() -> None:
     """A remote `repo:` + `rev:` hook builds its own env, pinned apart from
-    lint-requirements.txt (and with ansible-core unpinned), so local and CI
-    lint drift. Every tool lint-requirements.txt pins must run as a local
+    pyproject.toml's lint group (and with ansible-core unpinned), so local and CI
+    lint drift. Every tool the lint group pins must run as a local
     `language: system` hook instead. See CLAUDE.md "Lint"."""
-    lint_reqs = (REPO_ROOT / "lint-requirements.txt").read_text()
-    tools = re.findall(r"^([\w.-]+)==", lint_reqs, flags=re.MULTILINE)
-    assert tools, "no pins parsed from lint-requirements.txt"
+    lint_group = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text())["dependency-groups"]["lint"]
+    tools = [re.match(r"[\w.-]+", spec).group(0) for spec in lint_group]
+    assert tools, "no pins parsed from pyproject.toml's lint group"
 
     hooks = _precommit_hooks()
     for tool in tools:
@@ -900,22 +902,23 @@ def test_ci_baseline_python_matches_the_devcontainer() -> None:
     tests_yml = (REPO_ROOT / ".github" / "workflows" / "tests.yml").read_text()
     post_create = (REPO_ROOT / ".devcontainer" / "post-create.sh").read_text()
 
-    ci = re.findall(r"uv venv --python (\S+) \S*venv-baseline", tests_yml)
+    ci = re.findall(r"uv venv --no-project --python (\S+) \S*venv-baseline", tests_yml)
     devcontainer = re.findall(r"^baseline_python='([^']*)'$", post_create, re.MULTILINE)
 
     assert len(ci) == 1, "expected one baseline `uv venv --python` in tests.yml"
     assert len(devcontainer) == 1, "expected one `baseline_python='…'` assignment in post-create.sh"
     assert re.fullmatch(r"3\.9\.\d+", devcontainer[0])
     assert ci == devcontainer
-    assert re.search(r'uv venv --python "\$baseline_python" \S*venv-baseline', post_create), (
+    assert re.search(r'uv venv --no-project --python "\$baseline_python" \S*venv-baseline', post_create), (
         "post-create.sh's baseline venv isn't built from $baseline_python"
     )
 
 
 def test_devcontainer_installs_every_venv_python_before_the_parallel_builds() -> None:
     """post-create.sh fetches every venv's interpreter in one top-level, foreground
-    `uv python install --no-bin` before backgrounding the venv builds. See CLAUDE.md
-    "Python 3.9 pin"."""
+    `uv python install --no-bin` before backgrounding the venv builds: each `uv venv
+    --python`, and the `uv sync` that builds the project venv on .python-version's.
+    See CLAUDE.md "Python 3.9 pin"."""
     text = (REPO_ROOT / ".devcontainer" / "post-create.sh").read_text()
     statements = _shell_statements(text)
     assignments = {
@@ -927,7 +930,11 @@ def test_devcontainer_installs_every_venv_python_before_the_parallel_builds() ->
         if not name:
             return arg
         assert name.group(1) in assignments, f"post-create.sh: ${name.group(1)} isn't a plain quoted assignment"
-        return assignments[name.group(1)]
+        value = assignments[name.group(1)]
+        # A version read from a repo file, e.g. "$(cat "$repo_root/.python-version")".
+        if read := re.fullmatch(r'\$\(cat "\$repo_root/([^"]+)"\)', value):
+            return (REPO_ROOT / read.group(1)).read_text().strip()
+        return value
 
     def venv_python(st: str) -> str:
         argv = shlex.split(st)
@@ -951,9 +958,13 @@ def test_devcontainer_installs_every_venv_python_before_the_parallel_builds() ->
             venv_pythons.add(resolve(venv_python(st)))
             if current:
                 builders.add(current)
+        elif st.startswith("uv sync "):
+            venv_pythons.add((REPO_ROOT / ".python-version").read_text().strip())
+            if current:
+                builders.add(current)
         elif st.startswith("uv python install "):
             installs.append((i, current, st))
-    assert venv_pythons, "post-create.sh builds no `uv venv --python` venv"
+    assert len(venv_pythons) == 2, f"expected the baseline and project venvs' interpreters, got {venv_pythons}"
 
     assert len(installs) == 1, f"expected one `uv python install` in post-create.sh, found {len(installs)}"
     index, function, install = installs[0]
@@ -970,30 +981,32 @@ def test_devcontainer_installs_every_venv_python_before_the_parallel_builds() ->
 
 
 def test_ci_uv_matches_the_devcontainer_and_renovate_tracks_it() -> None:
-    """Every setup-uv `version:` in tests.yml equals the devcontainer's uv
-    tag and has exactly one Renovate owner: a docker customManager, with the
+    """Every workflow's setup-uv `version:` equals the devcontainer's uv tag and
+    has exactly one Renovate owner: a docker customManager, with the
     github-actions manager's own extraction of it disabled (two owners can
     bump it at different times). See CLAUDE.md "Dependency updates"."""
-    tests_yml_path = ".github/workflows/tests.yml"
-    tests_yml = (REPO_ROOT / tests_yml_path).read_text()
     dockerfile = (REPO_ROOT / ".devcontainer" / "Dockerfile").read_text()
     config = _renovate_config()
 
     devcontainer_uv = re.search(r"ghcr\.io/astral-sh/uv:([^@\s]+)@", dockerfile)
     assert devcontainer_uv, "devcontainer no longer COPYs uv from ghcr.io/astral-sh/uv"
 
-    setup_uv_steps = tests_yml.count("uses: astral-sh/setup-uv@")
-    assert setup_uv_steps, "tests.yml no longer uses setup-uv"
-
+    workflows = sorted((REPO_ROOT / ".github" / "workflows").glob("*.y*ml"))
+    setup_uv_steps = 0
     pins = []
-    for manager in config["customManagers"]:
-        if not any(_manager_pattern_matches(p, tests_yml_path) for p in manager["managerFilePatterns"]):
-            continue
-        for match_string in manager["matchStrings"]:
-            for m in re.finditer(match_string.replace("(?<", "(?P<"), tests_yml):
-                if m.group("depName") == "ghcr.io/astral-sh/uv":
-                    pins.append((manager, m.groupdict()))
+    for path in workflows:
+        rel = path.relative_to(REPO_ROOT).as_posix()
+        text = path.read_text()
+        setup_uv_steps += text.count("uses: astral-sh/setup-uv@")
+        for manager in config["customManagers"]:
+            if not any(_manager_pattern_matches(p, rel) for p in manager["managerFilePatterns"]):
+                continue
+            for match_string in manager["matchStrings"]:
+                for m in re.finditer(match_string.replace("(?<", "(?P<"), text):
+                    if m.group("depName") == "ghcr.io/astral-sh/uv":
+                        pins.append((manager, m.groupdict()))
 
+    assert setup_uv_steps, "no workflow uses setup-uv"
     assert len(pins) == setup_uv_steps, "a setup-uv step lacks a tracked `version:` pin"
     for manager, pin in pins:
         assert pin["datasource"] == "docker"
@@ -1006,6 +1019,153 @@ def test_ci_uv_matches_the_devcontainer_and_renovate_tracks_it() -> None:
         and rule.get("matchPackageNames") == ["astral-sh/uv"]
         for rule in config["packageRules"]
     ), "the github-actions manager must not also track setup-uv's version"
+
+
+def _tooling_python() -> str:
+    return (REPO_ROOT / ".python-version").read_text().strip()
+
+
+def test_python_version_is_the_one_tooling_python_pin() -> None:
+    """.python-version pins the tooling Python. The tests/run shebang is the one
+    other place the version is written, and it must agree; requires-python is the
+    lock's floor, not a pin. See CLAUDE.md "Python 3.9 pin"."""
+    version = _tooling_python()
+    assert re.fullmatch(r"3\.\d+", version), f".python-version must be MAJOR.MINOR, got {version!r}"
+
+    shebang = (REPO_ROOT / "tests" / "run").read_text().splitlines()[0]
+    assert shebang == f"#!/usr/bin/env python{version}", f"tests/run shebang {shebang!r} != .python-version {version}"
+
+    floor = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text())["project"]["requires-python"]
+    minimum = re.fullmatch(r">=(3\.\d+)", floor)
+    assert minimum, f"requires-python must be a >= floor, got {floor!r}"
+    as_tuple = lambda v: tuple(int(x) for x in v.split("."))  # noqa: E731
+    assert as_tuple(version) >= as_tuple(minimum.group(1)), f".python-version {version} is below requires-python {floor}"
+
+    post_create = (REPO_ROOT / ".devcontainer" / "post-create.sh").read_text()
+    assert 'tooling_python="$(cat "$repo_root/.python-version")"' in post_create
+
+    # No other tracked file carries a Renovate-managed Python pin or installs its own Python.
+    tracked = subprocess.run(
+        ["git", "ls-files"], cwd=REPO_ROOT, check=True, capture_output=True, text=True
+    ).stdout.splitlines()
+    annotated = [
+        f
+        for f in tracked
+        if (REPO_ROOT / f).is_file()
+        and re.search(
+            r"^\s*#\s*renovate: datasource=\S+ depName=python\s*$",
+            (REPO_ROOT / f).read_text(errors="replace"),
+            re.MULTILINE,
+        )
+    ]
+    assert annotated == ["tests/run"], f"Renovate-tracked Python pins outside .python-version: {annotated}"
+    setup_python = [
+        f for f in tracked if f.startswith(".github/") and "actions/setup-python@" in (REPO_ROOT / f).read_text()
+    ]
+    assert not setup_python, f"setup-python adds a second tooling-Python pin: {setup_python}"
+
+
+# Rule keys _renovate_group_for models; a rule using any other match* key fails the test,
+# so the model can't silently skip a constraint.
+_MODELED_MATCHERS = {
+    "matchManagers": "manager",
+    "matchDepNames": "depName",
+    "matchPackageNames": "packageName",
+    "matchDatasources": "datasource",
+    "matchUpdateTypes": "updateType",
+    "matchFileNames": "packageFile",
+}
+
+
+def _renovate_group_for(rules: list, dep: dict) -> tuple:
+    """(enabled, groupName) Renovate's packageRules give one update: rules apply in
+    order, last writer wins."""
+    enabled, group = True, None
+    for rule in rules:
+        keys = {k for k in rule if k.startswith("match")}
+        unknown = keys - set(_MODELED_MATCHERS) - {"matchCurrentVersion"}
+        assert not unknown, f"extend _renovate_group_for for {sorted(unknown)}"
+        if any(dep[field] not in rule[key] for key, field in _MODELED_MATCHERS.items() if key in rule):
+            continue
+        current = rule.get("matchCurrentVersion")
+        if current and not re.search(current.strip("/"), dep["currentValue"]):
+            continue
+        enabled = rule.get("enabled", enabled)
+        group = rule.get("groupName", group)
+    return enabled, group
+
+
+def test_renovate_groups_tooling_python_bumps_with_the_python_minor_carve_out() -> None:
+    """A minor bump of .python-version (Renovate's built-in pyenv manager, which reads
+    it as docker `python`) and of the tests/run shebang land in the python-minor PR
+    together. See CLAUDE.md "Dependency updates"."""
+    config = _renovate_config()
+    assert "pyenv" in config.get("enabledManagers", ["pyenv"]), "the pyenv manager is disabled"
+    assert not _renovate_ignores(".python-version", config["ignorePaths"])
+    assert _manager_pattern_matches(r"/(^|/)\.python-version$/", ".python-version")  # pyenv's default
+
+    version = _tooling_python()
+    bumps = [
+        {"manager": "pyenv", "datasource": "docker", "packageFile": ".python-version"},
+        {"manager": "custom.regex", "datasource": "python-version", "packageFile": "tests/run"},
+    ]
+    for bump in bumps:
+        dep = {**bump, "depName": "python", "packageName": "python", "updateType": "minor", "currentValue": version}
+        assert _renovate_group_for(config["packageRules"], dep) == (True, "Python language version"), bump
+
+
+@pytest.mark.parametrize(
+    ("rules", "expected"),
+    [
+        pytest.param([{"matchDepNames": ["python"], "groupName": "a"}], (True, "a"), id="match"),
+        pytest.param([{"matchDepNames": ["other"], "groupName": "a"}], (True, None), id="no-match"),
+        pytest.param(
+            [{"matchUpdateTypes": ["minor"], "groupName": "a"}, {"matchManagers": ["pyenv"], "groupName": "b"}],
+            (True, "b"),
+            id="last-writer-wins",
+        ),
+        pytest.param([{"matchFileNames": ["x"], "enabled": False}], (True, None), id="other-file"),
+        pytest.param([{"matchManagers": ["pyenv"], "enabled": False}], (False, None), id="disabled"),
+        pytest.param([{"matchCurrentVersion": "/^0\\./", "groupName": "a"}], (True, None), id="current-version"),
+    ],
+)
+def test_renovate_group_model(rules: list, expected: tuple) -> None:
+    dep = {
+        "manager": "pyenv",
+        "depName": "python",
+        "packageName": "python",
+        "datasource": "docker",
+        "updateType": "minor",
+        "packageFile": ".python-version",
+        "currentValue": "3.15",
+    }
+    assert _renovate_group_for(rules, dep) == expected
+
+
+def test_renovate_group_model_refuses_unmodeled_matchers() -> None:
+    with pytest.raises(AssertionError, match="matchDepPatterns"):
+        _renovate_group_for([{"matchDepPatterns": ["x"]}], {})
+
+
+def test_devcontainer_points_uv_and_path_at_the_same_tooling_venv() -> None:
+    """uv's project venv (containerEnv), the PATH entry (remoteEnv) and VS Code's
+    interpreter are one venv. See CLAUDE.md "Python 3.9 pin"."""
+    sys.path.insert(0, str(REPO_ROOT / ".devcontainer"))
+    from regenerate_devcontainer_lock import _strip_jsonc
+
+    config = json.loads(_strip_jsonc((REPO_ROOT / ".devcontainer" / "devcontainer.json").read_text()))
+    venv = config["containerEnv"]["UV_PROJECT_ENVIRONMENT"]
+    assert config["remoteEnv"]["PATH"].startswith(f"{venv}/bin:")
+    settings = config["customizations"]["vscode"]["settings"]
+    assert settings["python.defaultInterpreterPath"] == f"{venv}/bin/python"
+
+
+def test_precommit_checks_uv_lock() -> None:
+    """uv.lock must match pyproject.toml before a commit lands. See CLAUDE.md "Lint"."""
+    repo, body = _precommit_hooks()["uv-lock-check"]
+    assert repo == "local"
+    assert re.search(r"^\s+entry: uv lock --check$", body, re.MULTILINE)
+    assert re.search(r"^\s+files: .*pyproject.*uv", body, re.MULTILINE)
 
 
 def _renovate_ignores(path: str, ignore_paths: list) -> bool:

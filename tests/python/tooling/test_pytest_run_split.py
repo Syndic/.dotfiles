@@ -2,7 +2,7 @@
 
 The baseline run (tests/python/baseline/) executes on the frozen 3.9 so it
 proves the bootstrap's modules still run there; the tooling run (tests/python/tooling/
-plus the plugin's own tests, pytest.ini's testpaths) executes on tooling_python. See
+plus the plugin's own tests, pytest.ini's testpaths) executes on the tooling Python. See
 CLAUDE.md "Two pytest runs"."""
 
 import ast
@@ -108,7 +108,7 @@ def _testpaths() -> dict:
 
 
 def test_testpaths_stay_out_of_the_baseline_tests():
-    """Bare `pytest` is the tooling run; collecting the baseline tests on tooling_python fails."""
+    """Bare `pytest` is the tooling run; collecting the baseline tests on the tooling Python fails."""
     bad = [entry for entry, paths in _testpaths().items() if any(_overlaps(p, BASELINE_TESTS) for p in paths)]
     assert not bad, f"pytest.ini testpaths (the tooling run) reach tests/python/baseline: {bad}"
 

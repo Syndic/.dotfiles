@@ -1,26 +1,24 @@
 ---
-name: Renovate — regenerate devcontainer-lock.json
+name: Renovate — regenerate lock files
 
-# Renovate's `devcontainer` manager bumps a feature's version tag in
-# devcontainer.json but never updates devcontainer-lock.json (Mend-hosted
-# Renovate can't run postUpgradeTasks). On Renovate PRs this workflow
-# re-resolves the lock and commits the result back onto the PR branch with a
-# GitHub-App-signed commit. Full rationale — the upgrade+reconcile choice, the
-# pinning policy, and the signing/retrigger plumbing — is in CLAUDE.md
-# "Devcontainer lock regeneration".
+# Mend-hosted Renovate bumps devcontainer.json and pyproject.toml but can't
+# regenerate the lock files derived from them. On Renovate PRs this workflow
+# regenerates both and commits them back onto the PR branch with a
+# GitHub-App-signed commit. See CLAUDE.md "Lock regeneration on Renovate PRs".
 on:
   pull_request:
     types: [opened, synchronize, reopened]
     branches: [main]
     paths:
       - .devcontainer/devcontainer.json
+      - pyproject.toml
 
 permissions:
   contents: read
 
 jobs:
   regenerate:
-    name: Regenerate devcontainer-lock.json
+    name: Regenerate lock files
     # Renovate's own PRs only. The App's follow-up commit isn't renovate[bot],
     # so committing the lock can't retrigger this workflow (no loop).
     if: github.actor == 'renovate[bot]'
@@ -38,13 +36,23 @@ jobs:
       - name: Install the devcontainer CLI
         run: npm install --global @devcontainers/cli
 
-      - name: Regenerate the lock
+      - name: Regenerate devcontainer-lock.json
         run: python3 .devcontainer/regenerate_devcontainer_lock.py
 
+      - uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
+        with:
+          # renovate: datasource=docker depName=ghcr.io/astral-sh/uv
+          version: '0.13.12'
+          enable-cache: false
+
+      # --upgrade also refreshes the packages pyproject.toml doesn't pin directly.
+      - name: Regenerate uv.lock
+        run: uv lock --upgrade
+
       # Signed via the GraphQL createCommitOnBranch mutation (server-side web-flow
-      # signing) so the push satisfies branch protection; no-op if the lock didn't
-      # change. Action referenced from the public unnatural_designs repo.
-      - name: Commit regenerated lock via signed App commit
+      # signing) so the push satisfies branch protection; no-op if neither lock
+      # changed. Action referenced from the public unnatural_designs repo.
+      - name: Commit regenerated locks via signed App commit
         uses: Syndic/unnatural_designs/.github/actions/commit-file-via-app@main
         with:
           client-id: ${{ vars.RENOVATE_HELPER_CLIENT_ID }}
@@ -52,4 +60,5 @@ jobs:
           branch: ${{ github.head_ref }}
           file-paths: |
             .devcontainer/devcontainer-lock.json
-          commit-message: "chore(deps): regenerate devcontainer-lock.json"
+            uv.lock
+          commit-message: "chore(deps): regenerate lock files"

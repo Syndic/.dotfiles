@@ -67,7 +67,7 @@ PENDING_PORTS = {
     '.github/workflows/tests.yml: compound run: `./tests/run pull ${{ matrix.role }} > "$RUNNER_TEMP/pull.log" 2>&1 &`':
         "#178",
     ".github/workflows/devcontainer.yml: compound run: `set -euo pipefail`": "#178",
-    '.github/workflows/tests.yml: compound run: `uv venv --python 3.9.6 "$RUNNER_TEMP/venv-baseline"`': "#178",
+    '.github/workflows/tests.yml: compound run: `uv venv --no-project --python 3.9.6 "$RUNNER_TEMP/venv-baseline"`': "#178",
     ".github/workflows/tests.yml: compound run: `ansible-galaxy collection install -r requirements.yml`": "#178",
     ".github/workflows/tests.yml: compound run: `result='${{ needs.molecule.result }}'`": "#178",
 }

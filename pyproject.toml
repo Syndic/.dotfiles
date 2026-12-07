@@ -1,0 +1,28 @@
+# The repo's Python + Ansible dev tooling, locked in uv.lock. Not a package.
+# Layout and consumers: CLAUDE.md "Python 3.9 pin" and "Dependency updates".
+[project]
+name = "dotfiles-tooling"
+version = "0"
+# The lock's floor; .python-version picks the interpreter.
+requires-python = ">=3.15"
+# ansible-core, not the `ansible` bundle: CLAUDE.md "Galaxy collections come from
+# requirements files, not a bundle". An exact pin, so a lock refresh can't move it.
+dependencies = ["ansible-core==2.22.1"]
+
+[dependency-groups]
+lint = ["ansible-lint==26.11.1", "yamllint==1.38.0"]
+# docker + requests are the libs community.docker's modules import; molecule doesn't pull them.
+molecule = [
+  "molecule==26.11.1",
+  "molecule-plugins[docker]==26.11.0",
+  "docker==7.2.0",
+  "requests==2.34.2",
+]
+# pyright is Pylance's engine, for the pyrightconfig.json test; [nodejs] ships Node as a wheel.
+tooling-test = ["pytest==9.2.0", "pyright[nodejs]==1.1.414"]
+pre-commit = ["pre-commit==4.7.0"]
+
+[tool.uv]
+package = false
+# A bare `uv sync` / `uv add` keeps every group; CI jobs narrow with --no-default-groups.
+default-groups = "all"

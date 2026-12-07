@@ -24,7 +24,7 @@ jobs:
           enable-cache: false
       # CI's ~/.venv-baseline: the frozen CLT Python; see CLAUDE.md "Python 3.9 pin".
       - run: |
-          uv venv --python 3.9.6 "$RUNNER_TEMP/venv-baseline"
+          uv venv --no-project --python 3.9.6 "$RUNNER_TEMP/venv-baseline"
           echo "VIRTUAL_ENV=$RUNNER_TEMP/venv-baseline" >> "$GITHUB_ENV"
           echo "$RUNNER_TEMP/venv-baseline/bin" >> "$GITHUB_PATH"
       - run: uv pip install -r test-requirements.txt
@@ -33,18 +33,20 @@ jobs:
 
   python-tooling:
     # Tests of dev tooling (tests/run, CI/Renovate config) and the plugin's scripts — no 3.9 constraint.
-    # Installs the same files as ~/.venv-tooling; see CLAUDE.md "Two pytest runs".
+    # Syncs the same groups as ~/.venv-tooling; see CLAUDE.md "Two pytest runs".
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      - &setup-uv-tooling
+        uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
         with:
-          # renovate: datasource=python-version depName=python
-          python-version: '3.15'
-      - *setup-uv
-      - run: |
-          uv pip install --system -r lint-requirements.txt -r molecule-requirements.txt \
-            -r tooling-test-requirements.txt -r pre-commit-requirements.txt
+          # renovate: datasource=docker depName=ghcr.io/astral-sh/uv
+          version: '0.13.12'
+          enable-cache: false
+          # A venv on .python-version's interpreter, on PATH for later steps; CLAUDE.md "Python 3.9 pin".
+          activate-environment: true
+          venv-path: ${{ runner.temp }}/venv-tooling
+      - run: uv sync --locked --active
       # The tooling run: testpaths in pytest.ini.
       - run: pytest -v
 
@@ -56,22 +58,15 @@ jobs:
       - run: bats tests/bash
 
   lint:
-    # yamllint + ansible-lint. Both need Python >= 3.10 (ansible-lint hard
-    # requirement), so this job runs on the same latest-Python pin as the
-    # molecule job rather than the frozen 3.9. ansible-lint resolves
-    # imports at parse time, so the Galaxy collections in requirements.yml
-    # must be installed first — same as the devcontainer's post-create.sh
-    # does for local lint runs.
+    # yamllint + ansible-lint, plus the uv.lock freshness check. ansible-lint
+    # resolves imports at parse time, so the Galaxy collections in
+    # requirements.yml must be installed first, as post-create.sh does locally.
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          # renovate: datasource=python-version depName=python
-          python-version: '3.15'
-      - *setup-uv
-      # molecule-requirements.txt carries the ansible-core pin ansible-lint runs on.
-      - run: uv pip install --system -r lint-requirements.txt -r molecule-requirements.txt
+      - *setup-uv-tooling
+      - run: uv lock --check
+      - run: uv sync --locked --active --no-default-groups --group lint
       - run: ansible-galaxy collection install -r requirements.yml
       - run: yamllint .
       - run: ansible-lint
@@ -104,18 +99,11 @@ jobs:
       MOLECULE_HOMEBREW_IMAGE_REPO: ghcr.io/syndic/dotfiles-homebrew-molecule
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          # Match the devcontainer's tooling-Python pin (`tooling_python` in
-          # .devcontainer/post-create.sh) so CI and local dev exercise the
-          # same interpreter. Renovate keeps this in step via the customManager
-          # in renovate.json.
-          # renovate: datasource=python-version depName=python
-          python-version: '3.15'
+      # Puts .python-version's interpreter on PATH for tests/run's shebang.
+      - *setup-uv-tooling
       # Backgrounded so the image pulls overlap the installs below.
       - run: ./tests/run pull ${{ matrix.role }} > "$RUNNER_TEMP/pull.log" 2>&1 &
-      - *setup-uv
-      - run: uv pip install --system -r molecule-requirements.txt
+      - run: uv sync --locked --active --no-default-groups --group molecule
       # Every collection is version-pinned, so the requirements files' hash
       # fully determines the cache contents; a hit skips Galaxy entirely.
       - id: galaxy-cache
