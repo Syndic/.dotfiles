@@ -305,13 +305,13 @@ nothing is built) and `uv.lock` pins every package, indirect ones included.
   never strips tools from the venv.
 - **Interpreter:** `.python-version` is the one tooling-Python pin.
   `requires-python` copies it because it can't read it: `==3.X.*`, the range
-  `uv.lock` is resolved for. `tests/run`'s shebang names no version: it runs the
-  `python3` that the devcontainer's `remoteEnv` and CI's setup-uv put first on
-  PATH, the tooling venv's. A `>=` floor would never move: Renovate's `replace`
+  `uv.lock` is resolved for. A `>=` floor would never move: Renovate's `replace`
   strategy rewrites a range only when the new version falls outside it, so a
   lagging floor would keep the lock resolving for an old minor and quietly hold
   back indirect packages that drop it. `==3.X` without the wildcard matches only
-  3.X.0. `test_python_version_is_the_one_tooling_python_pin` checks the copy and
+  3.X.0. `tests/run`'s shebang names no version: it runs the `python3` that the
+  devcontainer's `remoteEnv` and CI's setup-uv put first on PATH, the tooling
+  venv's. `test_python_version_is_the_one_tooling_python_pin` checks the copy and
   the shebang, and that no other file carries a Python pin or uses setup-python.
 - **Installs:** every consumer runs `uv sync --locked`, which fails on a stale
   lock instead of rewriting it. `post-create.sh` and the `python-tooling` job
@@ -375,8 +375,8 @@ interpreter, they'd both need uv's single Python-install lock. uv gives up on
 that lock after 300s, so on a slow link the second build would fail, and the
 devcontainer CLI would then skip `postStartCommand`. One install downloads both
 at once, so the downloads still overlap. It passes `--no-bin`: without it uv
-links `python3.X` into `~/.local/bin`, putting the frozen 3.9 on PATH, which the
-baseline venv is kept off.
+links bare `python3.9` and `python3.X` into `~/.local/bin`, which would put the
+frozen 3.9 on PATH; only the tooling venv belongs there.
 `test_devcontainer_installs_every_venv_python_before_the_parallel_builds` guards
 the ordering.
 
