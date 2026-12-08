@@ -1036,20 +1036,17 @@ def _tracked_files() -> list:
 
 
 def test_python_version_is_the_one_tooling_python_pin() -> None:
-    """.python-version pins the tooling Python. The tests/run shebang is the one
-    other place the version is written, and it must agree; requires-python is the
-    lock's floor, not a pin. See CLAUDE.md "Python 3.9 pin"."""
+    """.python-version pins the tooling Python. The tests/run shebang and
+    requires-python (as ==X.Y.*) are the only other places the version is written,
+    and both must agree. See CLAUDE.md "Python 3.9 pin"."""
     version = _tooling_python()
-    minor = re.fullmatch(r"3\.(\d+)", version)
-    assert minor, f".python-version must be MAJOR.MINOR, got {version!r}"
+    assert re.fullmatch(r"3\.\d+", version), f".python-version must be MAJOR.MINOR, got {version!r}"
 
     shebang = (REPO_ROOT / "tests" / "run").read_text().splitlines()[0]
     assert shebang == f"#!/usr/bin/env python{version}", f"tests/run shebang {shebang!r} != .python-version {version}"
 
-    floor = _pyproject()["project"]["requires-python"]
-    minimum = re.fullmatch(r">=3\.(\d+)", floor)
-    assert minimum, f"requires-python must be a >=3.N floor, got {floor!r}"
-    assert int(minor.group(1)) >= int(minimum.group(1)), f".python-version {version} is below requires-python {floor}"
+    requires = _pyproject()["project"]["requires-python"]
+    assert requires == f"=={version}.*", f"requires-python {requires!r} != =={version}.* (.python-version)"
 
     post_create = (REPO_ROOT / ".devcontainer" / "post-create.sh").read_text()
     assert 'tooling_python="$(cat "$repo_root/.python-version")"' in post_create
@@ -1105,9 +1102,9 @@ def _renovate_group_for(rules: list, dep: dict) -> tuple:
 
 def test_renovate_groups_tooling_python_bumps_with_the_python_minor_carve_out() -> None:
     """A minor bump of .python-version (Renovate's built-in pyenv manager, which reads
-    it as docker `python`) and of the tests/run shebang land in the python-minor PR
-    together. The shebang reads the same datasource, so both see a new minor in the
-    same run. See CLAUDE.md "Dependency updates"."""
+    it as docker `python`), of the tests/run shebang (same datasource) and of
+    requires-python (pep621) land in the python-minor PR together. See CLAUDE.md
+    "Dependency updates"."""
     config = _renovate_config()
     annotation = (REPO_ROOT / "tests" / "run").read_text().splitlines()[1]
     assert annotation == "# renovate: datasource=docker depName=python", annotation
@@ -1119,11 +1116,12 @@ def test_renovate_groups_tooling_python_bumps_with_the_python_minor_carve_out() 
 
     version = _tooling_python()
     bumps = [
-        {"manager": "pyenv", "datasource": "docker", "packageFile": ".python-version"},
-        {"manager": "custom.regex", "datasource": "docker", "packageFile": "tests/run"},
+        {"manager": "pyenv", "datasource": "docker", "packageFile": ".python-version", "currentValue": version},
+        {"manager": "custom.regex", "datasource": "docker", "packageFile": "tests/run", "currentValue": version},
+        {"manager": "pep621", "datasource": "python-version", "packageFile": "pyproject.toml", "currentValue": f"=={version}.*"},
     ]
     for bump in bumps:
-        dep = {**bump, "depName": "python", "packageName": "python", "updateType": "minor", "currentValue": version}
+        dep = {**bump, "depName": "python", "packageName": "python", "updateType": "minor"}
         assert _renovate_group_for(config["packageRules"], dep) == (True, "Python language version"), bump
 
 

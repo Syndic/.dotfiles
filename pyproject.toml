@@ -3,8 +3,8 @@
 [project]
 name = "dotfiles-tooling"
 version = "0"
-# The lock's floor; .python-version picks the interpreter.
-requires-python = ">=3.15"
+# .python-version's minor, as ==X.Y.* so Renovate bumps it: CLAUDE.md "Python 3.9 pin".
+requires-python = "==3.15.*"
 # ansible-core, not the `ansible` bundle: CLAUDE.md "Galaxy collections come from
 # requirements files, not a bundle".
 dependencies = ["ansible-core==2.22.1"]
