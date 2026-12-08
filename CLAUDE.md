@@ -303,15 +303,16 @@ nothing is built) and `uv.lock` pins every package, indirect ones included.
   `molecule`, `tooling-test` and `pre-commit` hold the rest. `default-groups =
   "all"` makes a bare `uv sync` or `uv add` keep every group, so a narrower sync
   never strips tools from the venv.
-- **Interpreter:** `.python-version` is the one tooling-Python pin. Two sites
-  copy it because they can't read it: the `tests/run` shebang names the same
-  `python3.X`, and `requires-python` is `==3.X.*`, the range `uv.lock` is
-  resolved for. A `>=` floor would never move: Renovate's `replace` strategy
-  rewrites a range only when the new version falls outside it, so a lagging
-  floor would keep the lock resolving for an old minor and quietly hold back
-  indirect packages that drop it. `==3.X` without the wildcard matches only
-  3.X.0. `test_python_version_is_the_one_tooling_python_pin` checks both copies,
-  and that no other file carries a Python pin or uses setup-python.
+- **Interpreter:** `.python-version` is the one tooling-Python pin.
+  `requires-python` copies it because it can't read it: `==3.X.*`, the range
+  `uv.lock` is resolved for. `tests/run`'s shebang names no version: it runs the
+  `python3` that the devcontainer's `remoteEnv` and CI's setup-uv put first on
+  PATH, the tooling venv's. A `>=` floor would never move: Renovate's `replace`
+  strategy rewrites a range only when the new version falls outside it, so a
+  lagging floor would keep the lock resolving for an old minor and quietly hold
+  back indirect packages that drop it. `==3.X` without the wildcard matches only
+  3.X.0. `test_python_version_is_the_one_tooling_python_pin` checks the copy and
+  the shebang, and that no other file carries a Python pin or uses setup-python.
 - **Installs:** every consumer runs `uv sync --locked`, which fails on a stale
   lock instead of rewriting it. `post-create.sh` and the `python-tooling` job
   take every group (see "Two pytest runs"); `lint` and `molecule` narrow with
@@ -361,7 +362,7 @@ if either drops it (a failing bump PR is the signal). Security bumps bypass
 GitHub Dependabot alert, which also drops them from the feed Renovate reads.
 
 The tooling Python isn't part of the 3.9 pin; how Renovate keeps
-`.python-version` and the `tests/run` shebang current is under "Dependency
+`.python-version` and `requires-python` current is under "Dependency
 updates" (the `python-minor` carve-out). The frozen 3.9.6 lives where no
 Renovate manager matches it, so it stays put without a disable rule: the
 unannotated `baseline_python` assignment in post-create.sh (keep it unannotated)
@@ -374,9 +375,8 @@ interpreter, they'd both need uv's single Python-install lock. uv gives up on
 that lock after 300s, so on a slow link the second build would fail, and the
 devcontainer CLI would then skip `postStartCommand`. One install downloads both
 at once, so the downloads still overlap. It passes `--no-bin`: without it uv
-links `python3.X` into `~/.local/bin`, which comes ahead of the tooling venv on PATH, so
-the `tests/run` shebang's `python3.15` would resolve to a bare interpreter with no
-pytest.
+links `python3.X` into `~/.local/bin`, putting the frozen 3.9 on PATH, which the
+baseline venv is kept off.
 `test_devcontainer_installs_every_venv_python_before_the_parallel_builds` guards
 the ordering.
 
@@ -1140,15 +1140,15 @@ interpreter minor can outrun the pinned tooling — Python 3.15 landed before
 any stable ansible-core could import under it, turning every lint, molecule,
 and devcontainer check in the batch red. On its own branch the bump can sit
 red until upstream catches up while the rest of the batch merges. The rule
-matches `depName=python`, which all three tracked tooling-Python sites share
-(`.python-version` through the `pyenv` manager, the `tests/run` shebang through
-a customManager, `requires-python` through `pep621`), so they move together;
+matches `depName=python`, which both tracked tooling-Python sites share
+(`.python-version` through the `pyenv` manager, `requires-python` through a
+customManager), so they move together;
 `test_renovate_groups_tooling_python_bumps_with_the_python_minor_carve_out`
-checks that by evaluating `packageRules` for each. The shebang reads the docker
-`python` image tags, as pyenv does; `pep621` reads the `python-version`
-datasource. If one source lists a new minor first, that run's PR fails
-`test_python_version_is_the_one_tooling_python_pin` until a later run adds the
-rest. Patches stay in the batch, but every one of
+checks that by evaluating `packageRules` for each. Both read the docker `python`
+image tags, so one run sees a new minor for both. `pep621` would track
+`requires-python` too, from the `python-version` datasource, which can list a
+minor before Docker Hub does; a `packageRule` disables that extraction so the two
+pins have one source. Patches stay in the batch, but every one of
 those pins is `MAJOR.MINOR`, so Renovate never proposes one.
 
 **Pre-1.0 minors are carved out** into a `pre-1-0-minor` PR. Under 0.x semver
@@ -1158,13 +1158,10 @@ routine. The rule keys on `matchCurrentVersion: /^v?0\./`, so it covers every
 0.x dependency (uv, `devcontainers/ci`) and lets go on its own once one
 reaches 1.0. Patches stay in the batch.
 
-**`ignorePaths` is overridden** with `config:recommended`'s list minus
-`**/tests/**`. That preset (via `:ignoreModulesAndTests`) skips every file
-under `tests/`, which hides the `tests/run` shebang pin from its
-customManager. `ignorePaths` isn't mergeable, so the repo's list replaces the
-preset's rather than adding to it. `test_renovate_file_patterns_reach_files_ignore_paths_keep`
-asserts every `managerFilePatterns` entry reaches a tracked file outside
-`ignorePaths`, so a manager aimed at an ignored path fails the tooling run.
+**`ignorePaths` is `config:recommended`'s**, which skips everything under
+`tests/`. `test_renovate_file_patterns_reach_files_ignore_paths_keep` fails if a
+`managerFilePatterns` entry reaches no file outside it, so a pin under `tests/`
+would need an override.
 
 Two Renovate-adjacent mechanisms have their own sections: the devcontainer
 feature pinning policy and lock regeneration under "Lock regeneration on

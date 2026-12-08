@@ -1,5 +1,4 @@
-#!/usr/bin/env python3.15
-# renovate: datasource=docker depName=python
+#!/usr/bin/env python3
 """Run the test suites.
 
   ./tests/run                  # everything (python + bash + lint + molecule)
@@ -37,10 +36,9 @@ Tunable via env: TICK=<seconds>, MAX_LIVE_LINES_PER_SUITE=<n>.
 Single-suite invocations (`bash` / `lint`) preserve fail-fast
 semantics — no parallelism, no summary, exit code propagates directly.
 
-Runs under the tooling Python that .python-version pins — the interpreter of
-the devcontainer's `~/.venv-tooling` and the tooling CI jobs. The shebang
-must match it; see CLAUDE.md "Python 3.9 pin". The bootstrap's frozen 3.9.6
-doesn't apply here; this is dev tooling.
+Runs under the tooling venv's python3, which the devcontainer and the tooling
+CI jobs put first on PATH; see CLAUDE.md "Python 3.9 pin". The bootstrap's
+frozen 3.9.6 doesn't apply here; this is dev tooling.
 """
 import os
 import re

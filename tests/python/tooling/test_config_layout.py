@@ -1036,14 +1036,14 @@ def _tracked_files() -> list:
 
 
 def test_python_version_is_the_one_tooling_python_pin() -> None:
-    """.python-version pins the tooling Python. The tests/run shebang and
-    requires-python (as ==X.Y.*) are the only other places the version is written,
-    and both must agree. See CLAUDE.md "Python 3.9 pin"."""
+    """.python-version pins the tooling Python. requires-python (as ==X.Y.*) is the
+    only other place the version is written, and must agree; tests/run takes PATH's
+    python3. See CLAUDE.md "Python 3.9 pin"."""
     version = _tooling_python()
     assert re.fullmatch(r"3\.\d+", version), f".python-version must be MAJOR.MINOR, got {version!r}"
 
     shebang = (REPO_ROOT / "tests" / "run").read_text().splitlines()[0]
-    assert shebang == f"#!/usr/bin/env python{version}", f"tests/run shebang {shebang!r} != .python-version {version}"
+    assert shebang == "#!/usr/bin/env python3", f"tests/run shebang {shebang!r} names a version"
 
     requires = _pyproject()["project"]["requires-python"]
     assert requires == f"=={version}.*", f"requires-python {requires!r} != =={version}.* (.python-version)"
@@ -1063,7 +1063,7 @@ def test_python_version_is_the_one_tooling_python_pin() -> None:
             re.MULTILINE,
         )
     ]
-    assert annotated == ["tests/run"], f"Renovate-tracked Python pins outside .python-version: {annotated}"
+    assert annotated == ["pyproject.toml"], f"Renovate-tracked Python pins outside .python-version: {annotated}"
     setup_python = [
         f for f in tracked if f.startswith(".github/") and "actions/setup-python@" in (REPO_ROOT / f).read_text()
     ]
@@ -1079,6 +1079,7 @@ _MODELED_MATCHERS = {
     "matchDatasources": "datasource",
     "matchUpdateTypes": "updateType",
     "matchFileNames": "packageFile",
+    "matchDepTypes": "depType",
 }
 
 
@@ -1090,7 +1091,7 @@ def _renovate_group_for(rules: list, dep: dict) -> tuple:
         keys = {k for k in rule if k.startswith("match")}
         unknown = keys - set(_MODELED_MATCHERS) - {"matchCurrentVersion"}
         assert not unknown, f"extend _renovate_group_for for {sorted(unknown)}"
-        if any(dep[field] not in rule[key] for key, field in _MODELED_MATCHERS.items() if key in rule):
+        if any(dep.get(field) not in rule[key] for key, field in _MODELED_MATCHERS.items() if key in rule):
             continue
         current = rule.get("matchCurrentVersion")
         if current and not re.search(current.strip("/"), dep["currentValue"]):
@@ -1102,27 +1103,39 @@ def _renovate_group_for(rules: list, dep: dict) -> tuple:
 
 def test_renovate_groups_tooling_python_bumps_with_the_python_minor_carve_out() -> None:
     """A minor bump of .python-version (Renovate's built-in pyenv manager, which reads
-    it as docker `python`), of the tests/run shebang (same datasource) and of
-    requires-python (pep621) land in the python-minor PR together. See CLAUDE.md
+    it as docker `python`) and of requires-python (a customManager on the same
+    datasource) land in the python-minor PR together; pep621's own requires-python
+    extraction, on the python-version datasource, is disabled. See CLAUDE.md
     "Dependency updates"."""
     config = _renovate_config()
-    annotation = (REPO_ROOT / "tests" / "run").read_text().splitlines()[1]
-    assert annotation == "# renovate: datasource=docker depName=python", annotation
-    shebang_managers = [m for m in config["customManagers"] if m["managerFilePatterns"] == ["/^tests/run$/"]]
-    assert [m.get("versioningTemplate") for m in shebang_managers] == ["docker"]
+    lines = (REPO_ROOT / "pyproject.toml").read_text().splitlines()
+    requires = next(i for i, line in enumerate(lines) if line.startswith("requires-python"))
+    assert lines[requires - 1] == "# renovate: datasource=docker depName=python", lines[requires - 1]
+    managers = [m for m in config["customManagers"] if m["managerFilePatterns"] == ["/^pyproject\\.toml$/"]]
+    assert [m.get("versioningTemplate") for m in managers] == ["docker"]
     assert "pyenv" in config.get("enabledManagers", ["pyenv"]), "the pyenv manager is disabled"
-    assert not _renovate_ignores(".python-version", config["ignorePaths"])
+    assert not _renovate_ignores(".python-version", _renovate_ignore_paths(config))
     assert _manager_pattern_matches(r"/(^|/)\.python-version$/", ".python-version")  # pyenv's default
 
     version = _tooling_python()
     bumps = [
         {"manager": "pyenv", "datasource": "docker", "packageFile": ".python-version", "currentValue": version},
-        {"manager": "custom.regex", "datasource": "docker", "packageFile": "tests/run", "currentValue": version},
-        {"manager": "pep621", "datasource": "python-version", "packageFile": "pyproject.toml", "currentValue": f"=={version}.*"},
+        {"manager": "custom.regex", "datasource": "docker", "packageFile": "pyproject.toml", "currentValue": version},
     ]
     for bump in bumps:
         dep = {**bump, "depName": "python", "packageName": "python", "updateType": "minor"}
         assert _renovate_group_for(config["packageRules"], dep) == (True, "Python language version"), bump
+    pep621 = {
+        "manager": "pep621",
+        "datasource": "python-version",
+        "depType": "requires-python",
+        "packageFile": "pyproject.toml",
+        "currentValue": f"=={version}.*",
+        "depName": "python",
+        "packageName": "python",
+        "updateType": "minor",
+    }
+    assert _renovate_group_for(config["packageRules"], pep621)[0] is False, "pep621 still tracks requires-python"
 
 
 @pytest.mark.parametrize(
@@ -1179,6 +1192,24 @@ def test_precommit_checks_uv_lock() -> None:
     assert re.search(r"^\s+files: .*pyproject.*uv", body, re.MULTILINE)
 
 
+# config:recommended's ignorePaths (via :ignoreModulesAndTests), which apply while
+# renovate.json sets none.
+_PRESET_IGNORE_PATHS = [
+    "**/node_modules/**",
+    "**/bower_components/**",
+    "**/vendor/**",
+    "**/examples/**",
+    "**/__tests__/**",
+    "**/test/**",
+    "**/tests/**",
+    "**/__fixtures__/**",
+]
+
+
+def _renovate_ignore_paths(config: dict) -> list:
+    return config.get("ignorePaths", _PRESET_IGNORE_PATHS)
+
+
 def _renovate_ignores(path: str, ignore_paths: list) -> bool:
     """Renovate's filterIgnoredFiles: substring or minimatch (dot: true)."""
     return any(p in path or PurePosixPath(path).full_match(p) for p in ignore_paths)
@@ -1197,12 +1228,10 @@ def _manager_pattern_matches(pattern: str, path: str) -> bool:
 
 
 def test_renovate_file_patterns_reach_files_ignore_paths_keep() -> None:
-    """renovate.json overrides the preset ignorePaths, and every
-    managerFilePatterns entry reaches a tracked file that includePaths and the
-    manager's effective ignorePaths leave in. See CLAUDE.md "Dependency updates"."""
+    """Every managerFilePatterns entry reaches a tracked file that includePaths and
+    the manager's effective ignorePaths leave in. See CLAUDE.md "Dependency updates"."""
     config = _renovate_config()
-    ignore_paths = config.get("ignorePaths")
-    assert isinstance(ignore_paths, list), "renovate.json must set ignorePaths explicitly"
+    ignore_paths = _renovate_ignore_paths(config)
 
     tracked = _tracked_files()
     include_paths = config.get("includePaths")
@@ -1249,9 +1278,8 @@ def test_renovate_file_patterns_reach_files_ignore_paths_keep() -> None:
 )
 def test_renovate_ignores_mirrors_preset_globs(path: str, ignored: bool) -> None:
     """Pins the glob semantics the reachability test relies on, against the
-    preset's own list (which still carries `**/tests/**`)."""
-    preset = ["**/node_modules/**", "**/vendor/**", "**/tests/**"]
-    assert _renovate_ignores(path, preset) is ignored
+    preset's own list."""
+    assert _renovate_ignores(path, _PRESET_IGNORE_PATHS) is ignored
 
 
 @pytest.mark.parametrize(

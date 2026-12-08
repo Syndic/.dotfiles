@@ -99,7 +99,7 @@ jobs:
       MOLECULE_HOMEBREW_IMAGE_REPO: ghcr.io/syndic/dotfiles-homebrew-molecule
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      # Puts .python-version's interpreter on PATH for tests/run's shebang.
+      # Puts the tooling venv's python3 on PATH for tests/run's shebang.
       - *setup-uv-tooling
       # Backgrounded so the image pulls overlap the installs below.
       - run: ./tests/run pull ${{ matrix.role }} > "$RUNNER_TEMP/pull.log" 2>&1 &

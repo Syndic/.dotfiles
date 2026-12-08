@@ -5,15 +5,6 @@
     ":dependencyDashboard",
     "helpers:pinGitHubActionDigestsToSemver"
   ],
-  "ignorePaths": [
-    "**/node_modules/**",
-    "**/bower_components/**",
-    "**/vendor/**",
-    "**/examples/**",
-    "**/__tests__/**",
-    "**/test/**",
-    "**/__fixtures__/**"
-  ],
   "gitIgnoredAuthors": [
     "294636956+unnatural-designs-renovate-helper[bot]@users.noreply.github.com"
   ],
@@ -28,6 +19,12 @@
       "description": "Disable the github-actions manager's built-in extraction of setup-uv's `version:` (github-releases astral-sh/uv); the docker customManager owns that pin. See CLAUDE.md's 'Dependency updates' section.",
       "matchManagers": ["github-actions"],
       "matchPackageNames": ["astral-sh/uv"],
+      "enabled": false
+    },
+    {
+      "description": "Disable pep621's requires-python extraction (python-version datasource); the docker customManager owns that pin. See CLAUDE.md's 'Dependency updates' section.",
+      "matchManagers": ["pep621"],
+      "matchDepTypes": ["requires-python"],
       "enabled": false
     },
     {
@@ -95,10 +92,10 @@
     },
     {
       "customType": "regex",
-      "description": "Keep tests/run's shebang Python pin current. It must match .python-version and reads the same docker `python` tags the pyenv manager does, so the python-minor carve-out gets both in one run. See CLAUDE.md's 'Dependency updates' section.",
-      "managerFilePatterns": ["/^tests/run$/"],
+      "description": "Track requires-python from the docker `python` tags the pyenv manager reads .python-version from, so the python-minor carve-out gets both in one run; a packageRule disables pep621's own extraction. See CLAUDE.md's 'Dependency updates' section.",
+      "managerFilePatterns": ["/^pyproject\\.toml$/"],
       "matchStrings": [
-        "^#!/usr/bin/env python(?<currentValue>\\d+\\.\\d+)\\s*\\n# renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+)"
+        "# renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+)\\s*\\nrequires-python = \"==(?<currentValue>\\d+\\.\\d+)\\.\\*\""
       ],
       "versioningTemplate": "docker"
     }

@@ -3,7 +3,8 @@
 [project]
 name = "dotfiles-tooling"
 version = "0"
-# .python-version's minor, as ==X.Y.* so Renovate bumps it: CLAUDE.md "Python 3.9 pin".
+# .python-version's minor, as ==X.Y.*: CLAUDE.md "Python 3.9 pin".
+# renovate: datasource=docker depName=python
 requires-python = "==3.15.*"
 # ansible-core, not the `ansible` bundle: CLAUDE.md "Galaxy collections come from
 # requirements files, not a bundle".
