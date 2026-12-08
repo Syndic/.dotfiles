@@ -3,8 +3,9 @@ name: Renovate — regenerate lock files
 
 # Mend-hosted Renovate bumps devcontainer.json and pyproject.toml but can't
 # regenerate the lock files derived from them. On Renovate PRs this workflow
-# regenerates both and commits them back onto the PR branch with a
-# GitHub-App-signed commit. See CLAUDE.md "Lock regeneration on Renovate PRs".
+# regenerates each lock whose source the PR changed and commits it back onto the
+# PR branch with a GitHub-App-signed commit. See CLAUDE.md "Lock regeneration on
+# Renovate PRs".
 on:
   pull_request:
     types: [opened, synchronize, reopened]
@@ -15,6 +16,7 @@ on:
 
 permissions:
   contents: read
+  pull-requests: read
 
 jobs:
   regenerate:
@@ -29,24 +31,44 @@ jobs:
           ref: ${{ github.head_ref }}
           persist-credentials: false
 
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      # A Renovate PR touching only one source mustn't churn the other lock.
+      - id: changed
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const files = await github.paginate(github.rest.pulls.listFiles, {
+              ...context.repo,
+              pull_number: context.issue.number,
+            });
+            const names = new Set(files.map((f) => f.filename));
+            return {
+              devcontainer: names.has('.devcontainer/devcontainer.json'),
+              pyproject: names.has('pyproject.toml'),
+            };
+
+      - if: fromJSON(steps.changed.outputs.result).devcontainer
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: lts/*
 
-      - name: Install the devcontainer CLI
+      - if: fromJSON(steps.changed.outputs.result).devcontainer
+        name: Install the devcontainer CLI
         run: npm install --global @devcontainers/cli
 
-      - name: Regenerate devcontainer-lock.json
+      - if: fromJSON(steps.changed.outputs.result).devcontainer
+        name: Regenerate devcontainer-lock.json
         run: python3 .devcontainer/regenerate_devcontainer_lock.py
 
-      - uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
+      - if: fromJSON(steps.changed.outputs.result).pyproject
+        uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
         with:
           # renovate: datasource=docker depName=ghcr.io/astral-sh/uv
           version: '0.13.12'
           enable-cache: false
 
       # --upgrade also refreshes the packages pyproject.toml doesn't pin directly.
-      - name: Regenerate uv.lock
+      - if: fromJSON(steps.changed.outputs.result).pyproject
+        name: Regenerate uv.lock
         run: uv lock --upgrade
 
       # Signed via the GraphQL createCommitOnBranch mutation (server-side web-flow

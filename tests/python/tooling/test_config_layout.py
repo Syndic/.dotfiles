@@ -789,7 +789,7 @@ def test_precommit_lint_hooks_run_the_pinned_venv_tools() -> None:
     pyproject.toml's lint group (and with ansible-core unpinned), so local and CI
     lint drift. Every tool the lint group pins must run as a local
     `language: system` hook instead. See CLAUDE.md "Lint"."""
-    lint_group = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text())["dependency-groups"]["lint"]
+    lint_group = _pyproject()["dependency-groups"]["lint"]
     tools = [re.match(r"[\w.-]+", spec).group(0) for spec in lint_group]
     assert tools, "no pins parsed from pyproject.toml's lint group"
 
@@ -959,7 +959,7 @@ def test_devcontainer_installs_every_venv_python_before_the_parallel_builds() ->
             if current:
                 builders.add(current)
         elif st.startswith("uv sync "):
-            venv_pythons.add((REPO_ROOT / ".python-version").read_text().strip())
+            venv_pythons.add(_tooling_python())
             if current:
                 builders.add(current)
         elif st.startswith("uv python install "):
@@ -1025,29 +1025,37 @@ def _tooling_python() -> str:
     return (REPO_ROOT / ".python-version").read_text().strip()
 
 
+def _pyproject() -> dict:
+    return tomllib.loads((REPO_ROOT / "pyproject.toml").read_text())
+
+
+def _tracked_files() -> list:
+    return subprocess.run(
+        ["git", "ls-files"], cwd=REPO_ROOT, check=True, capture_output=True, text=True
+    ).stdout.splitlines()
+
+
 def test_python_version_is_the_one_tooling_python_pin() -> None:
     """.python-version pins the tooling Python. The tests/run shebang is the one
     other place the version is written, and it must agree; requires-python is the
     lock's floor, not a pin. See CLAUDE.md "Python 3.9 pin"."""
     version = _tooling_python()
-    assert re.fullmatch(r"3\.\d+", version), f".python-version must be MAJOR.MINOR, got {version!r}"
+    minor = re.fullmatch(r"3\.(\d+)", version)
+    assert minor, f".python-version must be MAJOR.MINOR, got {version!r}"
 
     shebang = (REPO_ROOT / "tests" / "run").read_text().splitlines()[0]
     assert shebang == f"#!/usr/bin/env python{version}", f"tests/run shebang {shebang!r} != .python-version {version}"
 
-    floor = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text())["project"]["requires-python"]
-    minimum = re.fullmatch(r">=(3\.\d+)", floor)
-    assert minimum, f"requires-python must be a >= floor, got {floor!r}"
-    as_tuple = lambda v: tuple(int(x) for x in v.split("."))  # noqa: E731
-    assert as_tuple(version) >= as_tuple(minimum.group(1)), f".python-version {version} is below requires-python {floor}"
+    floor = _pyproject()["project"]["requires-python"]
+    minimum = re.fullmatch(r">=3\.(\d+)", floor)
+    assert minimum, f"requires-python must be a >=3.N floor, got {floor!r}"
+    assert int(minor.group(1)) >= int(minimum.group(1)), f".python-version {version} is below requires-python {floor}"
 
     post_create = (REPO_ROOT / ".devcontainer" / "post-create.sh").read_text()
     assert 'tooling_python="$(cat "$repo_root/.python-version")"' in post_create
 
     # No other tracked file carries a Renovate-managed Python pin or installs its own Python.
-    tracked = subprocess.run(
-        ["git", "ls-files"], cwd=REPO_ROOT, check=True, capture_output=True, text=True
-    ).stdout.splitlines()
+    tracked = _tracked_files()
     annotated = [
         f
         for f in tracked
@@ -1098,8 +1106,13 @@ def _renovate_group_for(rules: list, dep: dict) -> tuple:
 def test_renovate_groups_tooling_python_bumps_with_the_python_minor_carve_out() -> None:
     """A minor bump of .python-version (Renovate's built-in pyenv manager, which reads
     it as docker `python`) and of the tests/run shebang land in the python-minor PR
-    together. See CLAUDE.md "Dependency updates"."""
+    together. The shebang reads the same datasource, so both see a new minor in the
+    same run. See CLAUDE.md "Dependency updates"."""
     config = _renovate_config()
+    annotation = (REPO_ROOT / "tests" / "run").read_text().splitlines()[1]
+    assert annotation == "# renovate: datasource=docker depName=python", annotation
+    shebang_managers = [m for m in config["customManagers"] if m["managerFilePatterns"] == ["/^tests/run$/"]]
+    assert [m.get("versioningTemplate") for m in shebang_managers] == ["docker"]
     assert "pyenv" in config.get("enabledManagers", ["pyenv"]), "the pyenv manager is disabled"
     assert not _renovate_ignores(".python-version", config["ignorePaths"])
     assert _manager_pattern_matches(r"/(^|/)\.python-version$/", ".python-version")  # pyenv's default
@@ -1107,7 +1120,7 @@ def test_renovate_groups_tooling_python_bumps_with_the_python_minor_carve_out() 
     version = _tooling_python()
     bumps = [
         {"manager": "pyenv", "datasource": "docker", "packageFile": ".python-version"},
-        {"manager": "custom.regex", "datasource": "python-version", "packageFile": "tests/run"},
+        {"manager": "custom.regex", "datasource": "docker", "packageFile": "tests/run"},
     ]
     for bump in bumps:
         dep = {**bump, "depName": "python", "packageName": "python", "updateType": "minor", "currentValue": version}
@@ -1193,9 +1206,7 @@ def test_renovate_file_patterns_reach_files_ignore_paths_keep() -> None:
     ignore_paths = config.get("ignorePaths")
     assert isinstance(ignore_paths, list), "renovate.json must set ignorePaths explicitly"
 
-    tracked = subprocess.run(
-        ["git", "ls-files"], cwd=REPO_ROOT, check=True, capture_output=True, text=True
-    ).stdout.splitlines()
+    tracked = _tracked_files()
     include_paths = config.get("includePaths")
     if include_paths:
         tracked = [
@@ -1259,3 +1270,22 @@ def test_renovate_ignores_mirrors_preset_globs(path: str, ignored: bool) -> None
 )
 def test_manager_pattern_matches_mirrors_renovate(pattern: str, path: str, matches: bool) -> None:
     assert _manager_pattern_matches(pattern, path) is matches
+
+
+def test_lock_workflow_regenerates_only_the_locks_whose_source_changed() -> None:
+    """A Renovate PR that changes one lock's source mustn't regenerate the other
+    lock. See CLAUDE.md "Lock regeneration on Renovate PRs"."""
+    workflow = yaml.safe_load((REPO_ROOT / ".github" / "workflows" / "renovate-lock-files.yml").read_text())
+    steps = workflow["jobs"]["regenerate"]["steps"]
+    detect = next(step for step in steps if step.get("id") == "changed")
+    script = detect["with"]["script"]
+    gates = {
+        "devcontainer": ("'.devcontainer/devcontainer.json'", ("actions/setup-node@", "@devcontainers/cli", "regenerate_devcontainer_lock.py")),
+        "pyproject": ("'pyproject.toml'", ("astral-sh/setup-uv@", "uv lock")),
+    }
+    for key, (source, markers) in gates.items():
+        assert f"{key}: names.has({source})" in script, f"the changed step doesn't report {key}"
+        gated = [step for step in steps if any(m in (step.get("uses", "") + step.get("run", "")) for m in markers)]
+        assert len(gated) == len(markers), f"expected one step per marker for {key}: {gated}"
+        for step in gated:
+            assert step.get("if") == f"fromJSON(steps.changed.outputs.result).{key}", step

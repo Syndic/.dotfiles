@@ -111,26 +111,20 @@ def _pyproject_requirements() -> dict:
     return {"project": data["project"]["dependencies"], **data["dependency-groups"]}
 
 
-def _group_selection(line: str) -> list:
-    """The group-choosing flags (and their values) of one `uv sync` command."""
-    argv = shlex.split(line.split("uv sync", 1)[1])
-    picked = []
-    for i, arg in enumerate(argv):
-        if arg in ("--group", "--no-group", "--only-group"):
-            picked.append(f"{arg} {argv[i + 1]}")
-        elif arg in _GROUP_FLAGS:
-            picked.append(arg)
-    return sorted(picked)
+def _uv_sync_argv(line: str) -> list:
+    """The arguments of one `uv sync` command."""
+    return shlex.split(line.split("uv sync", 1)[1])
+
+
+def _group_flags(line: str) -> list:
+    """The group-choosing flags of one `uv sync` command."""
+    return [arg for arg in _uv_sync_argv(line) if arg.startswith(_GROUP_FLAGS)]
 
 
 def _job_run_lines(job: str) -> list:
     """Each `run:` of one tests.yml job, YAML anchors resolved."""
     steps = yaml.safe_load(TESTS_YML.read_text())["jobs"][job]["steps"]
     return [step["run"] for step in steps if "run" in step]
-
-
-def test_repo_declares_a_runtime_and_a_dev_requirements_file() -> None:
-    assert _requirements_files() == {"requirements.yml", "requirements-dev.yml"}
 
 
 def _collection_entries(path: Path) -> list:
@@ -146,6 +140,10 @@ def _collection_entries(path: Path) -> list:
         pinned = bool(re.search(r"\n\s*version:\s*\S", block))
         entries.append((name, pinned))
     return entries
+
+
+def test_repo_declares_a_runtime_and_a_dev_requirements_file() -> None:
+    assert _requirements_files() == {"requirements.yml", "requirements-dev.yml"}
 
 
 def test_every_collection_is_version_pinned() -> None:
@@ -217,7 +215,7 @@ def test_tooling_installs_sync_the_locked_project() -> None:
         lines = _uv_sync_lines(path)
         assert lines, f"{path.relative_to(REPO_ROOT)} runs no `uv sync`"
         for line in lines:
-            argv = shlex.split(line.split("uv sync", 1)[1])
+            argv = _uv_sync_argv(line)
             assert "--locked" in argv, f"{path.relative_to(REPO_ROOT)}: `uv sync` without --locked: {line.strip()}"
             assert "--only-group" not in argv and "--frozen" not in argv, line.strip()
 
@@ -229,9 +227,8 @@ def test_ci_tooling_run_installs_what_the_local_tooling_venv_has() -> None:
     ci = [line for line in _job_run_lines("python-tooling") if "uv sync" in line]
     assert len(venv) == 1, "expected one `uv sync` in post-create.sh"
     assert len(ci) == 1, "expected one `uv sync` in tests.yml's python-tooling job"
-    assert _group_selection(ci[0]) == _group_selection(venv[0])
     # Both take the default groups, which must be all of them.
-    assert _group_selection(venv[0]) == []
+    assert _group_flags(ci[0]) == _group_flags(venv[0]) == []
     assert _pyproject()["tool"]["uv"]["default-groups"] == "all"
 
 

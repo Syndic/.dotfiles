@@ -95,12 +95,12 @@
     },
     {
       "customType": "regex",
-      "description": "Keep tests/run's shebang Python pin current. It must match .python-version (the pyenv manager's), which the python-minor carve-out groups it with. See CLAUDE.md's 'Python 3.9 pin' section.",
+      "description": "Keep tests/run's shebang Python pin current. It must match .python-version and reads the same docker `python` tags the pyenv manager does, so the python-minor carve-out gets both in one run. See CLAUDE.md's 'Dependency updates' section.",
       "managerFilePatterns": ["/^tests/run$/"],
       "matchStrings": [
         "^#!/usr/bin/env python(?<currentValue>\\d+\\.\\d+)\\s*\\n# renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+)"
       ],
-      "versioningTemplate": "python"
+      "versioningTemplate": "docker"
     }
   ]
 }

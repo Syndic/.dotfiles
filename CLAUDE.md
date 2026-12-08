@@ -174,9 +174,11 @@ couldn't run it. `uv.lock` is the pin for those indirect packages, and
 ### The workflow
 
 On `pull_request` touching `.devcontainer/devcontainer.json` or
-`pyproject.toml`, gated to `github.actor == 'renovate[bot]'`, it installs
-`@devcontainers/cli` and uv, regenerates both locks, and commits whichever
-changed back onto the PR branch in one commit. The commit is made by the
+`pyproject.toml`, gated to `github.actor == 'renovate[bot]'`, it regenerates
+each lock whose source file the PR changed (a `github-script` step lists the
+PR's files), so a devcontainer-only PR never picks up an unrelated
+`uv lock --upgrade`. It commits whichever lock changed back onto the PR branch
+in one commit. The commit is made by the
 **`commit-file-via-app` composite action referenced cross-repo from the public
 `Syndic/unnatural_designs` repo** (`@main` — that repo has no tags to pin-track,
 and the user owns it and keeps it stable). Floating on `@main` means changes to
@@ -302,7 +304,9 @@ nothing is built) and `uv.lock` pins every package, indirect ones included.
   "all"` makes a bare `uv sync` or `uv add` keep every group, so a narrower sync
   never strips tools from the venv.
 - **Interpreter:** `.python-version` is the one tooling-Python pin.
-  `requires-python` is the lock's floor, not a pin. The `tests/run` shebang must
+  `requires-python` is the lock's floor, not a pin: it stays put when
+  `.python-version` moves, and is raised by hand when `uv lock` can no longer
+  resolve a pin for the old minor. The `tests/run` shebang must
   name the same `python3.X`. `test_python_version_is_the_one_tooling_python_pin`
   checks the shebang and the floor, and that no other file carries a Python pin
   or uses setup-python.
@@ -354,10 +358,9 @@ if either drops it (a failing bump PR is the signal). Security bumps bypass
 `packageRules` entirely (any of them) — those are handled by dismissing the
 GitHub Dependabot alert, which also drops them from the feed Renovate reads.
 
-The tooling Python isn't part of the 3.9 pin. Renovate keeps `.python-version`
-current through its built-in `pyenv` manager (depName `python`), and the
-`tests/run` shebang through a `customManager`; the `python-minor` carve-out
-groups the two (see "Dependency updates"). The frozen 3.9.6 lives where no
+The tooling Python isn't part of the 3.9 pin; how Renovate keeps
+`.python-version` and the `tests/run` shebang current is under "Dependency
+updates" (the `python-minor` carve-out). The frozen 3.9.6 lives where no
 Renovate manager matches it, so it stays put without a disable rule: the
 unannotated `baseline_python` assignment in post-create.sh (keep it unannotated)
 and the plain `uv venv --no-project --python 3.9.6` line in tests.yml.
@@ -1137,7 +1140,9 @@ and devcontainer check in the batch red. On its own branch the bump can sit
 red until upstream catches up while the rest of the batch merges. The rule
 matches `depName=python`, which both tracked tooling-Python sites share
 (`.python-version` through the `pyenv` manager, the `tests/run` shebang through
-a customManager), so they move together;
+a customManager). Both read the docker `python` image tags (the shebang's
+annotation names `datasource=docker` to match pyenv's), so a new minor reaches
+them in the same Renovate run and they move together;
 `test_renovate_groups_tooling_python_bumps_with_the_python_minor_carve_out`
 checks that by evaluating `packageRules` for each. Patches stay in the batch, but every one of
 those pins is `MAJOR.MINOR`, so Renovate never proposes one.
@@ -1158,8 +1163,8 @@ asserts every `managerFilePatterns` entry reaches a tracked file outside
 `ignorePaths`, so a manager aimed at an ignored path fails the tooling run.
 
 Two Renovate-adjacent mechanisms have their own sections: the devcontainer
-feature pinning policy and lock regeneration under "Devcontainer lock
-regeneration", and the frozen-vs-tracked Python pins under "Python 3.9 pin".
+feature pinning policy and lock regeneration under "Lock regeneration on
+Renovate PRs", and the frozen-vs-tracked Python pins under "Python 3.9 pin".
 
 ### GitHub Action pins
 

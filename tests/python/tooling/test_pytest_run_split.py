@@ -155,7 +155,7 @@ def test_pylance_checks_exactly_the_baseline_code_against_python_3_9():
     for name in files:
         rel = Path(name)
         env = next((e for e in envs if rel.parts[: len(Path(e["root"]).parts)] == Path(e["root"]).parts), {})
-        want = "3.9" if _is_baseline_code(rel) else None  # None: the interpreter's, i.e. tooling_python
+        want = "3.9" if _is_baseline_code(rel) else None  # None: the interpreter's, i.e. the tooling Python
         if env.get("pythonVersion") != want:
             wrong[name] = env.get("pythonVersion")
     assert not wrong, f"pyrightconfig.json checks these against the wrong Python (want 3.9 only for baseline code): {wrong}"
