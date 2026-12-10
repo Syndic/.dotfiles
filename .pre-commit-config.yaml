@@ -11,7 +11,7 @@ repos:
 
       # Offline staleness guard: the lock's feature keys must match
       # devcontainer.json. No CLI/network (regeneration stays in the Renovate
-      # workflow / manual runs) — see CLAUDE.md "Devcontainer lock regeneration".
+      # workflow / manual runs) — see CLAUDE.md "Lock regeneration on Renovate PRs".
       - id: devcontainer-lock-consistency
         name: check devcontainer-lock.json is in sync with devcontainer.json
         entry: python3 .devcontainer/regenerate_devcontainer_lock.py --verify-refs
@@ -19,8 +19,16 @@ repos:
         pass_filenames: false
         files: ^\.devcontainer/devcontainer(-lock)?\.json$
 
-      # Lint hooks run the ~/.venv-tooling binaries, so lint-requirements.txt
-      # is their only pin — see CLAUDE.md "Lint".
+      # uv.lock must match pyproject.toml; `uv lock` rewrites it.
+      - id: uv-lock-check
+        name: check uv.lock is in sync with pyproject.toml
+        entry: uv lock --check
+        language: system
+        pass_filenames: false
+        files: ^(pyproject\.toml|uv\.lock)$
+
+      # Lint hooks run the ~/.venv-tooling binaries, so pyproject.toml's lint
+      # group is their only pin — see CLAUDE.md "Lint".
       - id: yamllint
         name: yamllint
         entry: yamllint

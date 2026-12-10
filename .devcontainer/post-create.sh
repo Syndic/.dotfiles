@@ -15,35 +15,24 @@ PLUMBING_WORKSPACE="$repo_root" \
 # Provision dev/test venvs with uv, one per interpreter — full rationale in
 # CLAUDE.md "Python 3.9 pin":
 #   ~/.venv-baseline  frozen 3.9.6, pytest (baseline run); not on PATH, called by path
-#   ~/.venv-tooling   tooling_python: ansible-core, ansible-lint, yamllint,
-#                     molecule (one venv so they share ansible-core and avoid
-#                     duplicate-collection warnings #46/#48), pytest for the
-#                     tooling run, and pre-commit; the default python3 on PATH
-# PATH wiring lives in devcontainer.json's remoteEnv — keep both in step.
+#   ~/.venv-tooling   the uv project (pyproject.toml + uv.lock), every group; the
+#                     default python3 on PATH
+# PATH and UV_PROJECT_ENVIRONMENT live in devcontainer.json — keep both in step.
 
 # The frozen CLT patch: no renovate annotation, so nothing ever bumps it.
 baseline_python='3.9.6'
 
-# Tracked with the molecule + lint CI jobs' python-version by renovate.json.
-# renovate: datasource=python-version depName=python
-tooling_python='3.15'
+# The project's interpreter; .python-version is its one pin.
+tooling_python="$(cat "$repo_root/.python-version")"
 
-# All pip installs come from pinned requirements files (Renovate-managed).
-# ansible-core, not `ansible` — the bundle's collections would be a second
-# resolution root. See CLAUDE.md "Galaxy collections come from requirements
-# files, not a bundle" and "Dependency updates".
 setup_baseline_env() {
-  uv venv --python "$baseline_python" "$HOME/.venv-baseline"
+  # --no-project: this venv isn't the uv project, whose requires-python it doesn't meet.
+  uv venv --no-project --python "$baseline_python" "$HOME/.venv-baseline"
   uv pip install --python "$HOME/.venv-baseline/bin/python" -r "$repo_root/test-requirements.txt"
 }
 
 setup_tooling_env() {
-  uv venv --python "$tooling_python" "$HOME/.venv-tooling"
-  uv pip install --python "$HOME/.venv-tooling/bin/python" \
-    -r "$repo_root/lint-requirements.txt" \
-    -r "$repo_root/molecule-requirements.txt" \
-    -r "$repo_root/tooling-test-requirements.txt" \
-    -r "$repo_root/pre-commit-requirements.txt"
+  uv sync --locked --directory "$repo_root"
 
   # Runtime collections (mirrors phase2.install_galaxy_requirements()) plus the
   # test-only ones molecule's docker driver needs.

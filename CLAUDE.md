@@ -34,7 +34,8 @@ builds uv venvs holding ansible, ansible-lint, yamllint, pytest, pre-commit,
 and molecule — so contributing requires nothing on the host.
 
 Run dev tooling from inside the devcontainer, not the host. If a tool
-you need isn't there yet, add it to `post-create.sh` rather than
+you need isn't there yet, add it to a `pyproject.toml` dependency group (or
+`post-create.sh`, for anything that isn't a Python package) rather than
 installing on the host — the devcontainer *is* the local environment
 for this project, and "I can't validate because the tool isn't on the
 host" is the wrong reflex here.
@@ -110,7 +111,15 @@ they prove the `FROM` took effect and both hooks ran it. It also asserts `gh` is
 form skips repo discovery, which would trip git's dubious-ownership check (the
 runner uid differs from the container uid).
 
-## Devcontainer lock regeneration
+## Lock regeneration on Renovate PRs
+
+Mend-hosted Renovate edits the files it manages but can't regenerate a lock file
+derived from them: it can't run `postUpgradeTasks`, and it doesn't run `uv lock`.
+So `.github/workflows/renovate-lock-files.yml` regenerates both of this repo's
+derived locks on Renovate's PRs. `Syndic/unnatural_designs`'s
+`renovate-derived-files.yml` exists for the same reason.
+
+### `devcontainer-lock.json`
 
 `.devcontainer/devcontainer-lock.json` pins each devcontainer *feature*
 (`version` + `resolved` digest + `integrity`), keyed by the **exact reference
@@ -153,10 +162,23 @@ keeps `--dry-run`'s full re-resolution from flapping unchanged digests — do
 tested in `tests/python/tooling/test_regenerate_devcontainer_lock.py`; the
 driver's subprocess wiring is exercised by the workflow on real Renovate PRs.
 
-`.github/workflows/renovate-devcontainer-lock.yml` runs it: on `pull_request`
-touching `.devcontainer/devcontainer.json`, gated to `github.actor ==
-'renovate[bot]'`, it installs `@devcontainers/cli`, runs the script, and commits
-the regenerated lock back onto the PR branch. The commit is made by the
+### `uv.lock`
+
+The workflow runs `uv lock --upgrade`, so a Renovate PR that bumps a pin in
+`pyproject.toml` also refreshes every package the lock holds that
+`pyproject.toml` doesn't pin directly, within those pins. That refresh shows up
+in the PR's `uv.lock` diff. `lockFileMaintenance` stays off: hosted Renovate
+couldn't run it. `uv.lock` is the pin for those indirect packages, and
+`pyproject.toml` pins every direct one exactly (see "Dependency updates").
+
+### The workflow
+
+On `pull_request` touching `.devcontainer/devcontainer.json` or
+`pyproject.toml`, gated to `github.actor == 'renovate[bot]'`, it regenerates
+each lock whose source file the PR changed (a `github-script` step lists the
+PR's files), so a devcontainer-only PR never picks up an unrelated
+`uv lock --upgrade`. It commits whichever lock changed back onto the PR branch
+in one commit. The commit is made by the
 **`commit-file-via-app` composite action referenced cross-repo from the public
 `Syndic/unnatural_designs` repo** (`@main` — that repo has no tags to pin-track,
 and the user owns it and keeps it stable). Floating on `@main` means changes to
@@ -169,8 +191,8 @@ public contract and lists this repo as a consumer. That action commits via the
 GraphQL `createCommitOnBranch` mutation with a GitHub-App token, which is
 **server-side web-flow signed** — the only bot push that satisfies this repo's
 signed-commit branch protection. The push is attributed to the App (not
-`renovate[bot]`), so `devcontainer.yml`'s smoke build retriggers and validates
-the bumped feature actually builds, while *this* workflow does not retrigger
+`renovate[bot]`), so `tests.yml` and `devcontainer.yml` retrigger and validate
+the regenerated locks, while *this* workflow does not retrigger
 (the actor guard fails) — no loop. `renovate.json`'s `gitIgnoredAuthors` lists
 the App's bot email so Renovate doesn't treat the lock commit as a foreign edit
 and abandon the branch.
@@ -257,52 +279,75 @@ uv is baked into the image in `.devcontainer/Dockerfile`
 
 `post-create.sh` builds two venvs in parallel, one per interpreter: `~/.venv-baseline`
 (the frozen 3.9.6 — only the baseline pytest run, which calls it by path) and
-`~/.venv-tooling` (`tooling_python` — the default `python3`, and everything
+`~/.venv-tooling` (the uv project below — the default `python3`, and everything
 else: the Ansible dev stack, `ansible-core`, `ansible-lint`, `molecule`, the
 docker driver, all in one venv so they share a single ansible-core, since a
 second copy is what produced the
 duplicate-version warnings, #46/#48; plus pytest for the tooling run and
 `pre-commit`). Both are plain venvs rather than `uv tool` installs because only
 a venv exposes every package's entry points (`ansible-playbook`,
-`ansible-galaxy`, `ansible-lint`, `molecule`) and installs from a requirements
-file. pre-commit can share the tooling venv because every hook is `language:
-system` — it builds no hook environments. Only the tooling venv's bin dir is on
-PATH, via `remoteEnv` in `devcontainer.json`, and VS Code's
-`python.defaultInterpreterPath` names the same venv — keep that layout and
-`post-create.sh` in step. The baseline venv stays off PATH so nothing reaches 3.9
+`ansible-galaxy`, `ansible-lint`, `molecule`). pre-commit can share the tooling
+venv because every hook is `language: system` — it builds no hook environments.
+Only the tooling venv's bin dir is on PATH, via `remoteEnv` in
+`devcontainer.json`; `containerEnv`'s `UV_PROJECT_ENVIRONMENT` points every uv
+project command in the container at the same venv, and VS Code's
+`python.defaultInterpreterPath` names it too.
+`test_devcontainer_points_uv_and_path_at_the_same_tooling_venv` keeps the three
+in step. The baseline venv stays off PATH so nothing reaches 3.9
 by accident: the devcontainer is for developing the repo, and the baseline run is
 the one thing there that needs the frozen interpreter.
 
-Package versions come from pinned `*-requirements.txt` files at the repo root
-(`test-` for `~/.venv-baseline`, `lint-` + `molecule-` + `tooling-test-` + `pre-commit-`
-for `~/.venv-tooling`), which the matching CI jobs in `tests.yml` install from
-too — one pinned source per tooling set, shared between devcontainer and CI
-(the `python-tooling` job installs all four `~/.venv-tooling` files; see "Two
-pytest runs"). All are Renovate-managed — see "Dependency updates".
+**The tooling is a uv project.** `pyproject.toml` declares it (`package = false`:
+nothing is built) and `uv.lock` pins every package, indirect ones included.
+- **Dependencies:** the default set is `ansible-core` alone. Groups `lint`,
+  `molecule`, `tooling-test` and `pre-commit` hold the rest. `default-groups =
+  "all"` makes a bare `uv sync` or `uv add` keep every group, so a narrower sync
+  never strips tools from the venv.
+- **Interpreter:** `.python-version` is the one tooling-Python pin.
+  `requires-python` copies it because it can't read it: `==3.X.*`, the range
+  `uv.lock` is resolved for. A `>=` floor would never move: Renovate's `replace`
+  strategy rewrites a range only when the new version falls outside it, so a
+  lagging floor would keep the lock resolving for an old minor and quietly hold
+  back indirect packages that drop it. `==3.X` without the wildcard matches only
+  3.X.0. `tests/run`'s shebang names no version: it runs the `python3` that the
+  devcontainer's `remoteEnv` and CI's setup-uv put first on PATH, the tooling
+  venv's. `test_python_version_is_the_one_tooling_python_pin` checks the copy and
+  the shebang, and that no other file carries a Python pin or uses setup-python.
+- **Installs:** every consumer runs `uv sync --locked`, which fails on a stale
+  lock instead of rewriting it. `post-create.sh` and the `python-tooling` job
+  take every group (see "Two pytest runs"); `lint` and `molecule` narrow with
+  `--no-default-groups --group <name>`. `uv lock --check` also runs as a
+  pre-commit hook and in the `lint` job.
+- **Baseline:** `~/.venv-baseline` installs from the pinned
+  `test-requirements.txt`. It isn't the project (its `uv venv` passes
+  `--no-project`), and 3.9 can't meet `requires-python`.
 
-CI installs them with uv too: each Python job in `tests.yml` runs one shared
-`astral-sh/setup-uv` step (a YAML anchor). The tooling-Python jobs then run
-`uv pip install --system -r …` into the setup-python interpreter. The `python`
-job uses no setup-python, because setup-python ships no 3.9 build for the
-current `ubuntu-latest`. It builds a 3.9.6 venv with uv, the CI copy of
+All of it is Renovate-managed — see "Dependency updates".
+
+CI installs with uv too. The tooling jobs (`python-tooling`, `lint`, `molecule`)
+share one setup-uv step (a YAML anchor) with `activate-environment`: it builds a
+venv in `runner.temp` on `.python-version`'s interpreter, which uv downloads, and
+puts it on PATH. Each job then runs `uv sync --locked --active`. They use no
+setup-python, which would be a second tooling-Python pin. The `python` job has its
+own setup-uv anchor and no setup-python, because setup-python ships no 3.9 build
+for the current `ubuntu-latest`. It builds a 3.9.6 venv with uv, the CI copy of
 `~/.venv-baseline`, and installs into that. The venv is needed because uv refuses
-`--system` installs into a Python it manages. setup-uv's `version:` must equal the devcontainer's
-`COPY --from=ghcr.io/astral-sh/uv:<tag>`; how Renovate keeps the two together
+`--system` installs into a Python it manages. Every setup-uv `version:` must equal the devcontainer's
+`COPY --from=ghcr.io/astral-sh/uv:<tag>`; how Renovate keeps them together
 is under "Dependency updates". setup-uv's cache is off (`enable-cache:
-false`), because an uncached install of these pinned files already takes
+false`), because an uncached install of these pinned packages already takes
 only a few seconds.
 
 Only the **baseline** pytest run is pinned: tests of the repo-root modules,
 which can run under a frozen-3.9 `python3`. Tests of dev tooling and the
-plugin's scripts run on `tooling_python` instead; the split is under "Tests" ("Two pytest
+plugin's scripts run on the tooling Python instead; the split is under "Tests" ("Two pytest
 runs").
 
 `test-requirements.txt` feeds that frozen 3.9 run (both `~/.venv-baseline` and the
 `python` CI job), so a `packageRule` in `renovate.json` caps pytest at
 `allowedVersions: <9` — pytest 9 dropped 3.9 (needs >= 3.10) with no 8.x
 backport, so an un-capped bump PR fails `pip install` forever.
-`lint-`/`molecule-`/`tooling-test-requirements.txt` run under `tooling_python`
-and carry no such cap.
+The uv project's groups run under the tooling Python and carry no such cap.
 
 `allowedVersions` is deliberate over `constraints.python`. Two traps make
 `constraints` the wrong tool here: it only filters when `constraintsFiltering`
@@ -316,27 +361,22 @@ if either drops it (a failing bump PR is the signal). Security bumps bypass
 `packageRules` entirely (any of them) — those are handled by dismissing the
 GitHub Dependabot alert, which also drops them from the feed Renovate reads.
 
-The Ansible-tooling interpreter is `tooling_python` in `post-create.sh` (it just
-needs >= 3.10) — not part of the pin. Renovate keeps it current while leaving
-`3.9.6` frozen; the wiring is in `renovate.json` (a `customManager` for
-`tooling_python`, matching only the annotated assignment so the frozen 3.9.6 in
-the same file is never touched; a second keeping every annotated
-`python-version` in tests.yml — the tooling-Python jobs — in step, with the
-github-actions manager's own extraction of them disabled so that customManager is
-their one owner). The frozen 3.9.6 lives where no Renovate manager matches it, so
-it stays put without a disable rule: the unannotated `baseline_python` assignment
-in post-create.sh (keep it unannotated) and the plain `uv venv --python 3.9.6` line
-in tests.yml.
+The tooling Python isn't part of the 3.9 pin; how Renovate keeps
+`.python-version` and `requires-python` current is under "Dependency
+updates" (the `python-minor` carve-out). The frozen 3.9.6 lives where no
+Renovate manager matches it, so it stays put without a disable rule: the
+unannotated `baseline_python` assignment in post-create.sh (keep it unannotated)
+and the plain `uv venv --no-project --python 3.9.6` line in tests.yml.
 
 `post-create.sh` fetches both interpreters with one `uv python install` before
-it starts the two venv builds in parallel. If each build downloaded its own
+it starts the two venv builds in parallel (`uv venv` for the baseline, `uv sync`
+for the project, which reads `.python-version`). If each build downloaded its own
 interpreter, they'd both need uv's single Python-install lock. uv gives up on
 that lock after 300s, so on a slow link the second build would fail, and the
 devcontainer CLI would then skip `postStartCommand`. One install downloads both
 at once, so the downloads still overlap. It passes `--no-bin`: without it uv
-links `python3.X` into `~/.local/bin`, which comes ahead of the tooling venv on PATH, so
-the `tests/run` shebang's `python3.15` would resolve to a bare interpreter with no
-pytest.
+links bare `python3.9` and `python3.X` into `~/.local/bin`, which would put the
+frozen 3.9 on PATH; only the tooling venv belongs there.
 `test_devcontainer_installs_every_venv_python_before_the_parallel_builds` guards
 the ordering.
 
@@ -366,8 +406,9 @@ version of '<collection>' … was found installed in …, only the first one wil
 be used`. Same-version copies still warn; the warning is about the *arrangement*,
 not a version conflict.
 
-So **every dev/CI environment installs `ansible-core`, never `ansible`**, and
-gets its collections from a requirements file. One root, no warnings, and an
+So **every dev/CI environment installs `ansible-core`, never `ansible`** — it's
+`pyproject.toml`'s default dependency set — and gets its collections from a
+requirements file. One root, no warnings, and an
 undeclared collection dependency fails loudly instead of being masked by the
 bundle. Two files, split by who consumes them:
 
@@ -384,8 +425,8 @@ bundle. Two files, split by who consumes them:
 
 `tests/python/tooling/test_galaxy_requirements_consumers_agree.py` gates all of
 it: both consumers install every root `requirements*.yml`, phase 2 names only the
-runtime one, and no `pip install` line anywhere reintroduces the bare `ansible`
-bundle.
+runtime one, and neither a `pip install` line nor a `pyproject.toml` dependency
+reintroduces the bare `ansible` bundle.
 
 Production is the one place the bundle still appears — `phase2.setup_ansible()`
 runs `brew install ansible` (Homebrew has no `ansible-core` formula). It stays
@@ -604,9 +645,9 @@ Run locally via `./tests/run lint` (devcontainer; both tools live in the
 the requirements-file collections — see "Galaxy collections come from
 requirements files, not a bundle"). The yamllint and ansible-lint
 pre-commit hooks are `repo: local` / `language: system`, running those same
-venv binaries — so `lint-requirements.txt` (plus the ansible-core pin in
-`molecule-requirements.txt`, which CI's `lint` job installs alongside it) is
-the one pin for local and CI lint. Don't switch them back to upstream
+venv binaries — so `pyproject.toml`'s `lint` group (plus the ansible-core pin
+in its default set, which every `uv sync` installs) is the one pin for local
+and CI lint. Don't switch them back to upstream
 `repo:` + `rev:` hooks: each builds its own env with an unpinned
 ansible-core, and Renovate's `pre-commit` manager is off by default, so the
 `rev:` never moves. `test_precommit_lint_hooks_run_the_pinned_venv_tools`
@@ -627,7 +668,7 @@ Lint runs as a fourth suite (`./tests/run lint`); see the section above.
 
 Run them from the devcontainer (`bats` comes from `.devcontainer/Dockerfile`;
 `.devcontainer/post-create.sh` builds the uv venvs holding pytest, pre-commit,
-molecule, ansible-lint, and yamllint).
+molecule, ansible-lint, and yamllint, from `pyproject.toml` + `uv.lock`).
 
 ```sh
 ./tests/run                          # everything (python + bash + lint + molecule)
@@ -713,10 +754,11 @@ is its own `tests/run` suite** (`molecule:<role>/<scenario>`, one `molecule
 test -s` each), so a role's scenarios run concurrently and the shard costs its
 slowest scenario rather than the sum. This works because every scenario's
 platform `name:` is unique — keep it that way when adding one, or two
-scenarios' containers collide. Each shard's first step after setup-python
+scenarios' containers collide. Each shard's first step after setup-uv (which
+puts `tests/run`'s interpreter on PATH)
 backgrounds `./tests/run pull <role>`, which pulls every digest-pinned
 `image:` in the role's scenarios (plus homebrew's published base) so the
-pulls overlap the pip and Galaxy installs instead of landing inside
+pulls overlap the `uv sync` and Galaxy installs instead of landing inside
 molecule's `create`. Best-effort: its log is printed at the end of the
 job, and a failed or unfinished pull just leaves molecule to pull as
 before.
@@ -767,7 +809,7 @@ installed a current Python. So pytest runs twice, split by directory:
   directory themselves; it isn't in `testpaths`. Running the tests on 3.9 is
   what proves those modules still parse and run there.
   `tests/python/baseline/conftest.py` fails the run on any other interpreter,
-  so the baseline tests can't pass on `tooling_python` by mistake.
+  so the baseline tests can't pass on the tooling Python by mistake.
 - **Tooling run** — `tests/python/tooling/`: `tests/run`, CI/Renovate/config
   layout, role-file shape checks, role `library/` modules, and
   `.devcontainer/regenerate_devcontainer_lock.py`. Role modules run under
@@ -779,14 +821,13 @@ installed a current Python. So pytest runs twice, split by directory:
   run on a bootstrapped host, whose `python3` is Homebrew's (a dependency of
   the `ansible` phase 2 installs, ahead of `/usr/bin` once `.zprofile` runs
   `brew shellenv`). They target the tooling Python, the version they're tested
-  on, and declare no lower limit. Runs on `tooling_python` with uncapped pytest
-  (`tooling-test-requirements.txt`): `~/.venv-tooling`, the `python-tooling` CI
+  on, and declare no lower limit. Runs on the tooling Python with uncapped pytest
+  (the `tooling-test` group): `~/.venv-tooling`, the `python-tooling` CI
   job, and bare `pytest` — `pytest.ini`'s `testpaths` holds the tooling run's
-  paths, and no tooling command names its own. The CI job installs every
-  requirements file `~/.venv-tooling` does (lint + molecule + tooling-test +
-  pre-commit), so a tooling test that imports, say, `yaml` sees it in both
-  places; `test_ci_tooling_run_installs_what_the_local_tooling_venv_has` guards
-  that. VS Code's interpreter is `~/.venv-tooling`, so Test Explorer shows the
+  paths, and no tooling command names its own. The CI job syncs the same groups
+  `~/.venv-tooling` does (all of them), so a tooling test that imports, say,
+  `yaml` sees it in both places;
+  `test_ci_tooling_run_installs_what_the_local_tooling_venv_has` guards that. VS Code's interpreter is `~/.venv-tooling`, so Test Explorer shows the
   tooling run (bare `pytest`'s `testpaths`) but not the baseline run (#140).
   `tests/python/tooling/conftest.py` loads `tests/run` (syntax too new for 3.9,
   no `.py` suffix) via `SourceFileLoader` and registers it as the module
@@ -812,7 +853,7 @@ baseline command names anything but `tests/python/baseline`.
 The same split decides what Pylance checks against 3.9. `pyrightconfig.json`
 gives the repo-root modules and `tests/python/baseline/` `pythonVersion: 3.9`,
 so 3.10+ syntax there is flagged in the editor, and leaves every other root on
-the interpreter's version (`tooling_python`). It sets `typeCheckingMode: off`:
+the interpreter's version (the tooling Python). It sets `typeCheckingMode: off`:
 a `pyrightconfig.json` replaces Pylance's `python.analysis.*` settings, so
 without it pyright's `standard` checking would apply. pyright applies the first
 `executionEnvironments` entry whose root holds a file, so the catch-all `.`
@@ -820,7 +861,7 @@ root (3.9, for the repo-root modules) comes last, after a root for each
 directory of tooling Python. A new directory of tooling Python needs its own
 root there; `test_pylance_checks_exactly_the_baseline_code_against_python_3_9`
 fails until it has one. `test_pyright_flags_3_10_syntax_only_in_the_3_9_roots`
-runs pyright, Pylance's engine (pinned in `tooling-test-requirements.txt`, with
+runs pyright, Pylance's engine (pinned in the `tooling-test` group, with
 Node from its `nodejs` extra so it runs offline), on a probe file in each root.
 The probe uses a `match` statement and an `int | None` hint under
 `from __future__ import annotations`; only the `match` may be flagged, and only
@@ -1011,9 +1052,10 @@ gate.
 the repo — devcontainer features (full `MAJOR.MINOR.PATCH`), the frozen Python,
 uv (the devcontainer's Docker tag and CI's setup-uv `version:`), base images
 (tag + digest), Galaxy
-collections in `requirements.yml` / `requirements-dev.yml`, and pip tooling in
-`*-requirements.txt` — a dependency is pinned to an exact version and every bump
-arrives as a reviewable Renovate PR. Pinning keeps
+collections in `requirements.yml` / `requirements-dev.yml`, the uv project's
+direct dependencies in `pyproject.toml` (with `uv.lock` pinning every indirect
+one), and the baseline's `test-requirements.txt` — a dependency is pinned to an
+exact version and every bump arrives as a reviewable Renovate PR. Pinning keeps
 a fresh install reproducible (the versions CI passed are the versions a user's
 bootstrap gets) and makes each upgrade an explicit reviewed edit rather than
 silent drift. Don't reintroduce "unpinned so it tracks latest" for anything
@@ -1023,13 +1065,17 @@ with no clean way to pin a formula to an arbitrary version, so the Brewfiles
 carry no pins by tooling constraint, not by preference — don't generalize that
 to anything else.
 
-Pip tooling (`test-`/`lint-`/`molecule-`/`tooling-test-`/`pre-commit-requirements.txt`) is named
-`<purpose>-requirements.txt` so Renovate's built-in pip manager matches it with no extra config; the
-Galaxy files need the `ansible-galaxy` widening below because their names don't match that manager's
-default. Both consumers — `post-create.sh` venvs and the `tests.yml` jobs — install from these
-files; `tests/python/tooling/test_galaxy_requirements_consumers_agree.py` guards that every
-collection and pip requirement is pinned and that no consumer installs bare packages or the full
-`ansible` bundle.
+Renovate's built-in `pep621` manager reads `pyproject.toml`, groups included, and
+its pip manager reads `test-requirements.txt`; the Galaxy files need the
+`ansible-galaxy` widening below because their names don't match that manager's
+default. Hosted Renovate doesn't regenerate `uv.lock`, so a workflow does; see
+"Lock regeneration on Renovate PRs". Every `pyproject.toml` dependency is an
+exact `==` pin, so Renovate moves each in a reviewable PR, and ansible-core's
+pin in the default set keeps a lock refresh from moving it.
+`tests/python/tooling/test_galaxy_requirements_consumers_agree.py` guards that
+every collection, pip requirement and `pyproject.toml` dependency is pinned,
+that the tooling installs run `uv sync --locked`, and that no consumer installs
+bare packages or the full `ansible` bundle.
 
 `renovate.json` batches **every non-major update into one PR** via a
 catch-all `packageRule` (`matchUpdateTypes: [minor, patch]`, groupName
@@ -1045,9 +1091,9 @@ key in `renovate.json` widens the match to `requirements(-dev)?.yml`;
 pin nothing updates — the trap the file's own header warns about.
 
 **The uv pin has one Renovate owner.** The devcontainer's `COPY
---from=ghcr.io/astral-sh/uv` and CI's setup-uv `version:` share the docker
-depName `ghcr.io/astral-sh/uv` (the workflow side via a `customManager`), so
-one update moves both. The github-actions manager would also track the
+--from=ghcr.io/astral-sh/uv` and every workflow's setup-uv `version:` share the
+docker depName `ghcr.io/astral-sh/uv` (the workflow side via a `customManager`),
+so one update moves them all. The github-actions manager would also track the
 setup-uv input on its own, through github-releases `astral-sh/uv`; a
 `packageRule` disables that, because uv's GitHub release lands before its ghcr
 image, and a run in that gap would bump the CI pin alone.
@@ -1094,9 +1140,15 @@ interpreter minor can outrun the pinned tooling — Python 3.15 landed before
 any stable ansible-core could import under it, turning every lint, molecule,
 and devcontainer check in the batch red. On its own branch the bump can sit
 red until upstream catches up while the rest of the batch merges. The rule
-matches `depName=python`, which every tracked tooling-Python site shares
-(`tooling_python`, the `tests.yml` `python-version`s, the `tests/run`
-shebang), so they move together. Patches stay in the batch, but every one of
+matches `depName=python`, which both tracked tooling-Python sites share
+(`.python-version` through the `pyenv` manager, `requires-python` through a
+customManager), so they move together;
+`test_renovate_groups_tooling_python_bumps_with_the_python_minor_carve_out`
+checks that by evaluating `packageRules` for each. Both read the docker `python`
+image tags, so one run sees a new minor for both. `pep621` would track
+`requires-python` too, from the `python-version` datasource, which can list a
+minor before Docker Hub does; a `packageRule` disables that extraction so the two
+pins have one source. Patches stay in the batch, but every one of
 those pins is `MAJOR.MINOR`, so Renovate never proposes one.
 
 **Pre-1.0 minors are carved out** into a `pre-1-0-minor` PR. Under 0.x semver
@@ -1106,17 +1158,14 @@ routine. The rule keys on `matchCurrentVersion: /^v?0\./`, so it covers every
 0.x dependency (uv, `devcontainers/ci`) and lets go on its own once one
 reaches 1.0. Patches stay in the batch.
 
-**`ignorePaths` is overridden** with `config:recommended`'s list minus
-`**/tests/**`. That preset (via `:ignoreModulesAndTests`) skips every file
-under `tests/`, which hides the `tests/run` shebang pin from its
-customManager. `ignorePaths` isn't mergeable, so the repo's list replaces the
-preset's rather than adding to it. `test_renovate_file_patterns_reach_files_ignore_paths_keep`
-asserts every `managerFilePatterns` entry reaches a tracked file outside
-`ignorePaths`, so a manager aimed at an ignored path fails the tooling run.
+**`ignorePaths` is `config:recommended`'s**, which skips everything under
+`tests/`. `test_renovate_file_patterns_reach_files_ignore_paths_keep` fails if a
+`managerFilePatterns` entry reaches no file outside it, so a pin under `tests/`
+would need an override.
 
 Two Renovate-adjacent mechanisms have their own sections: the devcontainer
-feature pinning policy and lock regeneration under "Devcontainer lock
-regeneration", and the frozen-vs-tracked Python pins under "Python 3.9 pin".
+feature pinning policy and lock regeneration under "Lock regeneration on
+Renovate PRs", and the frozen-vs-tracked Python pins under "Python 3.9 pin".
 
 ### GitHub Action pins
 
@@ -1143,7 +1192,7 @@ hand-written `uses:` that lands as `@v7` stays wrong until someone notices.
 an action with a bare-major or 2-component comment fails the python suite.
 
 One deliberate exception: the cross-repo `commit-file-via-app` action floats
-on `@main` (see "Devcontainer lock regeneration" for why), so a
+on `@main` (see "Lock regeneration on Renovate PRs" for why), so a
 `pinDigests: false` carve-out in `renovate.json` exempts it and the test
 allowlists it.
 

@@ -15,12 +15,17 @@ so a user's machine never downloads molecule's docker-driver collections.
 
 This file also guards the repo-wide pin stance (CLAUDE.md "Dependency
 updates") on the dependency surfaces it can see in plain text: every
-Galaxy collection and every pip requirement carries a version, and the
-two consumers install pip tooling from the pinned `*-requirements.txt`
-files rather than naming bare packages inline."""
+Galaxy collection, every pip requirement and every pyproject.toml
+dependency carries an exact version, the tooling installs sync the locked
+uv project, and the baseline installs go through `test-requirements.txt`
+rather than naming bare packages inline."""
 
 import re
+import shlex
+import tomllib
 from pathlib import Path
+
+import yaml
 
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -28,10 +33,14 @@ REPO_ROOT = Path(__file__).resolve().parents[3]
 POST_CREATE = REPO_ROOT / ".devcontainer" / "post-create.sh"
 TESTS_YML = REPO_ROOT / ".github" / "workflows" / "tests.yml"
 PHASE2 = REPO_ROOT / "phase2.py"
+PYPROJECT = REPO_ROOT / "pyproject.toml"
 
 # `ansible` as a whole pip requirement, not the `ansible-core` / `ansible-lint`
 # prefixes. The negative lookahead is what separates them.
 BUNDLE_RE = re.compile(r"(?<![-\w])ansible(?![-\w])")
+
+# `uv sync` flags that choose dependency groups.
+_GROUP_FLAGS = ("--group", "--no-group", "--only-group", "--all-groups", "--no-default-groups")
 
 
 def _requirements_files() -> set:
@@ -49,18 +58,23 @@ def _installed_by(path: Path) -> set:
     )
 
 
-def _pip_install_lines(path: Path) -> list:
-    """Lines that install Python packages (pip or uv pip), minus comments.
-
-    Backslash continuations are folded first — post-create.sh wraps its
-    package list onto the next line, which would otherwise hide every
-    package name from the `pip install` match."""
+def _command_lines(path: Path, command: str) -> list:
+    """Lines running `command`, minus comments, with backslash continuations folded."""
     text = re.sub(r"\\\n\s*", " ", path.read_text())
     return [
         line
         for line in text.splitlines()
-        if "pip install" in line and not line.lstrip().startswith("#")
+        if command in line and not line.lstrip().startswith("#")
     ]
+
+
+def _pip_install_lines(path: Path) -> list:
+    """Lines that install Python packages (pip or uv pip)."""
+    return _command_lines(path, "pip install")
+
+
+def _uv_sync_lines(path: Path) -> list:
+    return _command_lines(path, "uv sync")
 
 
 def _pip_requirements_files() -> list:
@@ -68,19 +82,49 @@ def _pip_requirements_files() -> list:
     return sorted(REPO_ROOT.glob("*-requirements.txt"))
 
 
-def _pip_pins(path: Path) -> list:
-    """(name, pinned) for each requirement line, comments/blanks dropped.
+def _requirement(spec: str) -> tuple:
+    """(name, exactly pinned) for one requirement string.
 
     `name` is the requirement up to the first version/extra delimiter, so
     `molecule-plugins[docker]==26.7.15` yields `molecule-plugins`."""
+    name = re.split(r"[=<>!~\[;\s]", spec, maxsplit=1)[0].strip()
+    return name, bool(re.search(r"(?<![=!<>~])==[^=,;*]+$", spec.strip()))
+
+
+def _pip_pins(path: Path) -> list:
+    """(name, pinned) for each requirement line, comments/blanks dropped."""
     out = []
     for raw in path.read_text().splitlines():
         line = raw.split("#", 1)[0].strip()
-        if not line:
-            continue
-        name = re.split(r"[=<>!~\[]", line, maxsplit=1)[0].strip()
-        out.append((name, "==" in line))
+        if line:
+            out.append(_requirement(line))
     return out
+
+
+def _pyproject() -> dict:
+    return tomllib.loads(PYPROJECT.read_text())
+
+
+def _pyproject_requirements() -> dict:
+    """{"project" or group name: [requirement string, ...]}."""
+    data = _pyproject()
+    return {"project": data["project"]["dependencies"], **data["dependency-groups"]}
+
+
+def _uv_sync_argv(line: str) -> list:
+    """The arguments of one `uv sync` command."""
+    return shlex.split(line.split("uv sync", 1)[1])
+
+
+def _group_flags(line: str) -> list:
+    """The group-choosing flags of one `uv sync` command."""
+    return [arg for arg in _uv_sync_argv(line) if arg.startswith(_GROUP_FLAGS)]
+
+
+def _job_run_lines(job: str) -> list:
+    """Each `run:` of one tests.yml job, YAML anchors resolved."""
+    steps = yaml.safe_load(TESTS_YML.read_text())["jobs"][job]["steps"]
+    return [step["run"] for step in steps if "run" in step]
 
 
 def _collection_entries(path: Path) -> list:
@@ -115,7 +159,7 @@ def test_every_collection_is_version_pinned() -> None:
 
 
 def test_every_pip_requirement_is_pinned() -> None:
-    # Same stance as the collections above, for the pip tooling files.
+    # Same stance as the collections above, for the baseline's pip file.
     files = _pip_requirements_files()
     assert files, "no *-requirements.txt files found"
     for path in files:
@@ -125,12 +169,38 @@ def test_every_pip_requirement_is_pinned() -> None:
         assert not unpinned, f"{path.name}: requirements missing a == pin: {unpinned}"
 
 
-def test_consumers_install_pip_tooling_from_requirements_files() -> None:
-    # Every pip install in the devcontainer and CI must go through a pinned
-    # requirements file (`-r`), never bare package names — that's what keeps
-    # the pins authoritative.
+def test_every_pyproject_dependency_is_an_exact_pin() -> None:
+    # uv.lock pins what these pull in; the direct dependencies carry their own
+    # `==` so Renovate moves each one in a reviewable PR.
+    for section, specs in _pyproject_requirements().items():
+        assert specs, f"pyproject.toml {section}: no dependencies"
+        loose = [spec for spec in specs if not _requirement(spec)[1]]
+        assert not loose, f"pyproject.toml {section}: not an exact == pin: {loose}"
+
+
+def test_ansible_core_is_an_exact_pin_in_the_default_set() -> None:
+    # Every `uv sync` installs [project].dependencies, and an exact pin there
+    # stops a lock refresh from moving ansible-core.
+    project = [_requirement(spec) for spec in _pyproject()["project"]["dependencies"]]
+    assert ("ansible-core", True) in project, "pyproject.toml must declare ansible-core==<version>"
+
+
+def test_requirement_parse_tells_exact_pins_from_ranges() -> None:
+    assert _requirement("ansible-core==2.22.1") == ("ansible-core", True)
+    assert _requirement("molecule-plugins[docker]==26.11.0") == ("molecule-plugins", True)
+    assert _requirement("pytest>=9") == ("pytest", False)
+    assert _requirement("pytest===9.2.0") == ("pytest", False)
+    assert _requirement("pytest==9.*,<10") == ("pytest", False)
+    assert _requirement("pytest==9.*") == ("pytest", False)
+
+
+def test_baseline_installs_go_through_requirements_files() -> None:
+    # The baseline venv isn't the uv project, so its pip installs must go
+    # through the pinned test-requirements.txt (`-r`), never bare package names.
     for path in (POST_CREATE, TESTS_YML):
-        for line in _pip_install_lines(path):
+        lines = _pip_install_lines(path)
+        assert lines, f"{path.relative_to(REPO_ROOT)} has no baseline pip install"
+        for line in lines:
             assert "-r " in line, (
                 f"{path.relative_to(REPO_ROOT)} installs bare packages; move "
                 f"them into a pinned *-requirements.txt and use `-r`:\n  "
@@ -138,32 +208,28 @@ def test_consumers_install_pip_tooling_from_requirements_files() -> None:
             )
 
 
+def test_tooling_installs_sync_the_locked_project() -> None:
+    # --locked fails on a stale uv.lock instead of rewriting it. --only-group
+    # would drop [project].dependencies, and with them the ansible-core pin.
+    for path in (POST_CREATE, TESTS_YML):
+        lines = _uv_sync_lines(path)
+        assert lines, f"{path.relative_to(REPO_ROOT)} runs no `uv sync`"
+        for line in lines:
+            argv = _uv_sync_argv(line)
+            assert "--locked" in argv, f"{path.relative_to(REPO_ROOT)}: `uv sync` without --locked: {line.strip()}"
+            assert "--only-group" not in argv and "--frozen" not in argv, line.strip()
+
+
 def test_ci_tooling_run_installs_what_the_local_tooling_venv_has() -> None:
     # Locally the tooling run executes in ~/.venv-tooling; the python-tooling
     # job must see the same packages, or a test passes locally and fails in CI.
-    def files(line: str) -> set:
-        return set(re.findall(r"[\w-]+-requirements\.txt", line))
-
-    venv = [line for line in _pip_install_lines(POST_CREATE) if ".venv-tooling" in line]
-    ci = [line for line in _pip_install_lines(TESTS_YML) if "tooling-test-requirements.txt" in line]
-    assert len(venv) == 1, "expected one pip install into ~/.venv-tooling in post-create.sh"
-    assert len(ci) == 1, "expected one tooling-test-requirements.txt install in tests.yml"
-    assert files(ci[0]) == files(venv[0])
-
-
-def test_lint_installs_also_take_the_ansible_core_pin() -> None:
-    # ansible-lint only floors ansible-core; the pin lives in
-    # molecule-requirements.txt, so a lint-only install floats to latest.
-    for path in (POST_CREATE, TESTS_YML):
-        lint_lines = [
-            line for line in _pip_install_lines(path) if "lint-requirements.txt" in line
-        ]
-        assert lint_lines, f"{path.relative_to(REPO_ROOT)} installs no lint-requirements.txt"
-        for line in lint_lines:
-            assert "molecule-requirements.txt" in line, (
-                f"{path.relative_to(REPO_ROOT)} installs lint tooling without the "
-                f"ansible-core pin in molecule-requirements.txt:\n  {line.strip()}"
-            )
+    venv = _uv_sync_lines(POST_CREATE)
+    ci = [line for line in _job_run_lines("python-tooling") if "uv sync" in line]
+    assert len(venv) == 1, "expected one `uv sync` in post-create.sh"
+    assert len(ci) == 1, "expected one `uv sync` in tests.yml's python-tooling job"
+    # Both take the default groups, which must be all of them.
+    assert _group_flags(ci[0]) == _group_flags(venv[0]) == []
+    assert _pyproject()["tool"]["uv"]["default-groups"] == "all"
 
 
 def test_post_create_installs_every_requirements_file() -> None:
@@ -197,9 +263,8 @@ def test_phase2_installs_only_the_runtime_requirements_file() -> None:
 def test_no_consumer_installs_the_full_ansible_bundle() -> None:
     # The regression this whole file exists for: `ansible` ships ~100
     # collections in its own site-packages, which then shadow-or-duplicate
-    # whatever ansible-galaxy puts in ~/.ansible/collections. Now that pip
-    # installs go through requirements files, the bundle would sneak in
-    # there rather than on a command line — scan both.
+    # whatever ansible-galaxy puts in ~/.ansible/collections. Every place a
+    # package can be named is scanned.
     for path in (POST_CREATE, TESTS_YML):
         for line in _pip_install_lines(path):
             assert not BUNDLE_RE.search(line), (
@@ -209,6 +274,7 @@ def test_no_consumer_installs_the_full_ansible_bundle() -> None:
             )
     for path in _pip_requirements_files():
         bundle = [name for name, _ in _pip_pins(path) if name == "ansible"]
-        assert not bundle, (
-            f"{path.name} pins the full `ansible` bundle; use `ansible-core`"
-        )
+        assert not bundle, f"{path.name} pins the full `ansible` bundle; use `ansible-core`"
+    for section, specs in _pyproject_requirements().items():
+        bundle = [spec for spec in specs if _requirement(spec)[0] == "ansible"]
+        assert not bundle, f"pyproject.toml {section} pins the full `ansible` bundle; use `ansible-core`"

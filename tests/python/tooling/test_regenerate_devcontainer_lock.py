@@ -2,7 +2,7 @@
 
 The pure functions carry all the logic; tests focus there, plus the offline
 --verify-refs driver mode (no CLI/network). The upgrade+reconcile driver's
-subprocess wiring is exercised end-to-end by the renovate-devcontainer-lock
+subprocess wiring is exercised end-to-end by the renovate-lock-files
 workflow on a real Renovate PR — mocking the CLI here would be low-value.
 """
 import json
@@ -161,7 +161,7 @@ class TestConfigFeatureRefs:
         lock_refs = set(parse_features(COMMITTED_LOCK.read_text(encoding="utf-8")))
         assert config_refs, "no feature refs parsed, so the equality below would check nothing"
         assert config_refs == lock_refs
-        # Full MAJOR.MINOR.PATCH tags; see CLAUDE.md "Devcontainer lock regeneration".
+        # Full MAJOR.MINOR.PATCH tags; see CLAUDE.md "Lock regeneration on Renovate PRs".
         unpinned = sorted(r for r in config_refs if not re.search(r":\d+\.\d+\.\d+$", r))
         assert unpinned == [], f"features not pinned to a full version tag: {unpinned}"
 
