@@ -624,17 +624,17 @@ one of the two. A new fixer joins `_FIXER_HOOKS` in that test; anything else
 goes through the wrapper.
 
 **Files another program writes.** A few tracked files are written by a program
-rather than by hand (`gh` rewrites its config through the symlink, the Rectangle
-export, the vendored docker completion, the devcontainer feature lock,
-`uv.lock`), so a formatter would fight that program. They're one list, the
+rather than by hand (lock files, app exports, vendored completions, and config
+files under `home_source/` that their app rewrites through the symlink), so a
+formatter would fight that program. They're one list, the
 `&written-by-another-program` anchor on the first fixer in
 `.pre-commit-config.yaml`, one path per line. Every formatter and whitespace
 hook excludes exactly that list. A guard that validates one of them still
 runs on it (the lock-consistency hook on the lock). Every other tracked file,
 `home_source/` included, goes through every tool that understands its type. A
 tool-specific ignore file that has to repeat the list (today `.yamllint`'s
-`ignore`, for runs outside pre-commit such as an editor's) gets a test
-checking it against the list. `test_files_another_program_writes_each_name_a_tracked_file`
+`ignore`, which yamllint applies even to files pre-commit passes it, so its hook
+has no `exclude`) gets a test checking it against the list. `test_files_another_program_writes_each_name_a_tracked_file`
 and `test_whitespace_hooks_skip_exactly_the_files_another_program_writes`
 guard the list.
 
@@ -696,7 +696,7 @@ which every `uv sync` installs) are the one pin for local and CI lint. The
 `lint` job syncs exactly those two groups. Don't switch them back to upstream
 `repo:` + `rev:` hooks: each builds its own env with an unpinned
 ansible-core, and Renovate's `pre-commit` manager is off by default, so the
-`rev:` never moves. `test_precommit_lint_hooks_run_the_pinned_venv_tools`
+`rev:` never moves. `test_precommit_hooks_run_the_pinned_venv_tools`
 guards it. The cost: the hooks need that venv on PATH, so commit from inside
 the devcontainer (`devcontainer exec … git commit`); on the host, a fixer
 fails `Executable not found` and a wrapped check fails `can't run`.
