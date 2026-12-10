@@ -55,19 +55,15 @@ the plugin's checkout. Quote their words in both reviewers' handoff (step 3.1),
 naming the checks, so the reviewers can go past them too, and record the
 override in the PR body's validation notes.
 
-**Devcontainer recheck.** Your own edits can leave the devcontainer older than
-the tree, and the reviewers, who share it, then stop at their preflight. So
-before you validate commits you'll push (step 2.2, and in step 4 any fix, CI fix
-or rebase), after your last edit, run:
+**Devcontainer recheck.** Wherever this skill says to validate, start with
+this, after your last edit (the plugin README's "Freshness preflight" says why):
 
 ```
 python3 "${CLAUDE_PLUGIN_ROOT}/scripts/freshness_preflight.py" --role implementer --skill implement-work-item --check devcontainer
 ```
 
 If it's stale, run its `action`, then validate in the rebuilt container. Rebuild
-only while no reviewer's turn is running: the rebuild removes the container,
-which kills any `devcontainer exec` in flight. If one is running, wait for its
-verdict first.
+only while no reviewer's turn is running; if one is, wait for its verdict first.
 
 ## 1. Understand the work before touching code
 
@@ -106,11 +102,10 @@ verdict first.
 1. Never work on the default branch. If you're on it, create a feature branch
    with a name you choose and say which; invoking this command is the go-ahead,
    so don't stop to ask.
-2. Implement, including the docs and tests the change needs. Run step 0's
-   devcontainer recheck, then validate with the project's own checks (tests,
-   linters) and fix what fails. Run every check the repo's docs say covers the
-   files you changed, including slow or manual ones; if you skip one, say which
-   and why in the PR.
+2. Implement, including the docs and tests the change needs. Validate with the
+   project's own checks (tests, linters) and fix what fails. Run every check the
+   repo's docs say covers the files you changed, including slow or manual ones;
+   if you skip one, say which and why in the PR.
 3. Commit (signed, per the repo's rules), push, and open a PR whose body links the
    work item and says how it was validated. Note the PR number.
 
@@ -190,8 +185,7 @@ characters), handle what woke you, then check step 5's condition:
   2. Fix each accepted finding in a new commit, never an amend. For a cleanup
      finding, apply its diff from the cleanup reviewer's final message locally
      (save it to a file, then `git apply -3`, since it's against the head that
-     reviewer reviewed), check the result, and commit it. Run step 0's
-     devcontainer recheck, validate, then push.
+     reviewer reviewed), check the result, and commit it. Validate, then push.
   3. Reply on every reviewer thread with its disposition (the fix commit, or why
      it was dropped). Reviewers resolve threads, not you.
   4. `SendMessage` **both** reviewers (their `local_…` ids) the same round:
@@ -226,15 +220,14 @@ characters), handle what woke you, then check step 5's condition:
     commit, or the logs point at something the PR doesn't touch. Don't fix it in
     this PR; surface it to the user with that evidence (in step 5's summary, or
     a brief `PushNotification` and message if you've already notified).
-  - **Caused by the PR**: fix (new commit), run step 0's devcontainer recheck,
-    validate, push, and send the fix to both reviewers as a round.
+  - **Caused by the PR**: fix (new commit), validate, push, and send the fix to
+    both reviewers as a round.
 - **A merge conflict.** Bring the branch up to date only with the
   `unnatural-designs-agent-tools:update-pr-base` skill, which rebases (never
   `mcp__ccd_host__sync_with_base_branch`, which merges). It stops on conflicts:
   report them to the user and wait, and once they're resolved finish the skill's
-  remaining steps. Then run step 0's devcontainer recheck, validate, and send it
-  to both reviewers as a round, saying it was a rebase and giving the old and
-  new base SHAs.
+  remaining steps. Then validate, and send it to both reviewers as a round,
+  saying it was a rebase and giving the old and new base SHAs.
 - **A review comment a reviewer posted mid-round.** Ignore it and wait for its
   verdict.
 - **A message from the user.** Act on it, and relay any decision or new

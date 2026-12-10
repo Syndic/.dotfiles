@@ -63,8 +63,7 @@ and both reviewers' verdicts coming back; Round 1 is the reviewers' first pass.
   worktree and nowhere else, and stops without running `/simplify` if not. The reviewer then
   removes the worktree, and checks that its own checkout is still clean. The path is fixed
   per PR, so a rerun after an interrupted one finds the leftover and removes it before adding
-  the worktree again; `/dev-cleanup` wouldn't offer it, because a detached worktree is offered
-  only when its HEAD is on the default branch.
+  the worktree again; `/dev-cleanup` wouldn't offer it (see "dev-cleanup design" below).
 - **Shared threads.** A reviewer whose finding covers the same concern as the other's thread
   replies there instead of opening a new one, and tracks the thread by id as its own finding.
   It replies `Satisfied` once the fix covers its concern. The opener resolves the thread only

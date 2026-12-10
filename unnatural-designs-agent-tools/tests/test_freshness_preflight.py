@@ -393,17 +393,14 @@ def test_report_is_fresh_unless_a_check_is_stale(tmp_path: Path, origin: Path,
                         plugin_root=plugin)["fresh"] is False
 
 
-@pytest.mark.parametrize(("role", "pr", "owners"), [
-    ("implementer", None, [fp.IMPLEMENTER, fp.USER, fp.USER, fp.IMPLEMENTER]),
-    ("reviewer", 7, [fp.IMPLEMENTER, fp.USER, fp.USER, fp.IMPLEMENTER]),
-])
+@pytest.mark.parametrize(("role", "pr"), [("implementer", None), ("reviewer", 7)])
 def test_report_names_an_owner_for_every_check(tmp_path: Path, origin: Path, plugin: Path,
-                                               role: str, pr: int | None,
-                                               owners: list[str]) -> None:
+                                               role: str, pr: int | None) -> None:
     work = clone(origin, "work")
     runner = gh_runner(git(work, "rev-parse", "HEAD"))
     report = fp.preflight(role, "demo", work, pr, None, plugin_root=plugin, runner=runner)
-    assert [c["owner"] for c in report["checks"]] == owners
+    assert [c["owner"] for c in report["checks"]] == [fp.IMPLEMENTER, fp.USER, fp.USER,
+                                                      fp.IMPLEMENTER]
 
 
 def test_report_runs_only_the_named_checks(tmp_path: Path, origin: Path, plugin: Path) -> None:

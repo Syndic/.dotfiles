@@ -24,8 +24,7 @@ python3 "${CLAUDE_PLUGIN_ROOT}/scripts/freshness_preflight.py" --role reviewer -
 It prints JSON with a `status` per check (`ok`, `stale` or `unverified`), a
 `detail`, an `owner` (`implementer` or `user`) and, for a stale one, an
 `action`. Never move a branch or rebuild the devcontainer yourself, whatever
-the owner: the implementer fixes `implementer`-owned checks and takes
-`user`-owned ones to the user.
+the owner: the implementer routes the fix.
 
 - **A `stale` check the work item quotes the user accepting by name:**
   continue, and name it in Round 1's final message.
