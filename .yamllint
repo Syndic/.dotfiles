@@ -6,8 +6,13 @@
 
 extends: default
 
+# The gh files are on the list of files another program writes (the anchor in
+# .pre-commit-config.yaml), so pre-commit already skips them; listed here for
+# runs that don't go through pre-commit, such as an editor's. A test keeps the
+# two in step.
 ignore: |
-  home_source/
+  home_source/common/.config/gh/config.yml
+  home_source/common/.config/gh/hosts.yml
   .git/
   .ansible/
   roles/*/molecule/*/.cache/
