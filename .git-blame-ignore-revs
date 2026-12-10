@@ -1,0 +1,12 @@
+# Commits that only reformat, skipped by `git blame --ignore-revs-file
+# .git-blame-ignore-revs` (GitHub's blame view reads this file on its own).
+#
+# Policy for formatting commits:
+# - main is squash-only, so an entry here is the squash commit on main, which
+#   exists only once the PR has merged. A PR can't list its own commit.
+# - A PR that reformats keeps the mechanical changes in their own commit, so
+#   review can tell them apart from the rest of the PR.
+# - Each formatting PR adds the main SHAs of the formatting PRs merged before
+#   it. The maintainer adds the last one's SHA after it merges.
+#
+# One full 40-character SHA per line, with a comment line above naming the PR.

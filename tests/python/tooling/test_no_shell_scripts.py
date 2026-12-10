@@ -44,7 +44,6 @@ PERMANENT_SHELL = {
 # Shell that predates the rule; the value is the #157 sub-issue that ports it.
 PENDING_PORTS = {
     "roles/homebrew/molecule/image-tag.sh: shell script": "#173",
-    'tests/run: ["bash", "-c", "yamllint . && ansible-lint"]': "#173",
     'tests/run: ["bash", "-c", f"cd roles/{role} && molecule test -s {scenario.name}"]': "#173",
     "roles/homebrew/tasks/uninstall.yml: `ansible.builtin.shell` task "
     "'Uninstall packages listed in each existing Brewfile layer'": "#174",

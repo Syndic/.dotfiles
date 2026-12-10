@@ -58,18 +58,18 @@ jobs:
       - run: bats tests/bash
 
   lint:
-    # yamllint + ansible-lint, plus the uv.lock freshness check. ansible-lint
-    # resolves imports at parse time, so the Galaxy collections in
-    # requirements.yml must be installed first, as post-create.sh does locally.
+    # Every pre-commit hook, with CI=true (Actions sets it) so the checks that
+    # can't fix files fail; ./tests/run lint runs the same command. See CLAUDE.md
+    # "Lint". The job name is a required check. ansible-lint resolves imports at
+    # parse time, so the Galaxy collections in requirements.yml must be
+    # installed first, as post-create.sh does locally.
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - *setup-uv-tooling
-      - run: uv lock --check
-      - run: uv sync --locked --active --no-default-groups --group lint
+      - run: uv sync --locked --active --no-default-groups --group lint --group pre-commit
       - run: ansible-galaxy collection install -r requirements.yml
-      - run: yamllint .
-      - run: ansible-lint
+      - run: pre-commit run --all-files --show-diff-on-failure
 
   molecule:
     # One shard per role; tests/run runs each role's scenarios concurrently.

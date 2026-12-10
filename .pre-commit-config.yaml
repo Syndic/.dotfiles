@@ -1,11 +1,50 @@
 ---
+# Two kinds of hook; see CLAUDE.md "Lint". Fixers rewrite files, which stops
+# the commit locally and fails CI. Checks that can't fix files run through
+# tools/warn_unless_ci.py: they warn locally and fail CI. A wrapped hook sets
+# `verbose: true`, or pre-commit hides a passing hook's output and the warning.
 repos:
   - repo: local
     hooks:
+      # Fixers, from pre-commit-hooks in pyproject.toml's pre-commit group.
+      # The anchor is the one list of tracked files another program writes;
+      # every formatter and whitespace hook skips exactly these.
+      - id: trailing-whitespace
+        name: trim trailing whitespace
+        entry: trailing-whitespace-fixer
+        language: system
+        types: [text]
+        exclude: &written-by-another-program |
+          (?x)^(
+            \.devcontainer/devcontainer-lock\.json |
+            home_source/common/\.config/RectangleConfig\.json |
+            home_source/common/\.config/gh/config\.yml |
+            home_source/common/\.config/gh/hosts\.yml |
+            home_source/common/\.zsh/completions/_docker |
+            uv\.lock
+          )$
+
+      - id: end-of-file-fixer
+        name: fix end of files
+        entry: end-of-file-fixer
+        language: system
+        types: [text]
+        exclude: *written-by-another-program
+
+      - id: mixed-line-ending
+        name: fix mixed line endings to LF
+        entry: mixed-line-ending
+        language: system
+        types: [text]
+        args: [--fix=lf]
+        exclude: *written-by-another-program
+
+      # Checks that can't fix files.
       - id: dotfiles-source-guard
         name: reject nested .dotfiles dirs and symlinks in home_source
-        entry: python3 dotfiles_manager.py check home_source
+        entry: python3 tools/warn_unless_ci.py python3 dotfiles_manager.py check home_source
         language: system
+        verbose: true
         pass_filenames: false
         always_run: true
 
@@ -14,16 +53,18 @@ repos:
       # workflow / manual runs) — see CLAUDE.md "Lock regeneration on Renovate PRs".
       - id: devcontainer-lock-consistency
         name: check devcontainer-lock.json is in sync with devcontainer.json
-        entry: python3 .devcontainer/regenerate_devcontainer_lock.py --verify-refs
+        entry: python3 tools/warn_unless_ci.py python3 .devcontainer/regenerate_devcontainer_lock.py --verify-refs
         language: system
+        verbose: true
         pass_filenames: false
         files: ^\.devcontainer/devcontainer(-lock)?\.json$
 
       # uv.lock must match pyproject.toml; `uv lock` rewrites it.
       - id: uv-lock-check
         name: check uv.lock is in sync with pyproject.toml
-        entry: uv lock --check
+        entry: python3 tools/warn_unless_ci.py uv lock --check
         language: system
+        verbose: true
         pass_filenames: false
         files: ^(pyproject\.toml|uv\.lock)$
 
@@ -31,10 +72,12 @@ repos:
       # group is their only pin — see CLAUDE.md "Lint".
       - id: yamllint
         name: yamllint
-        entry: yamllint
+        entry: python3 tools/warn_unless_ci.py yamllint
         language: system
+        verbose: true
         types: [yaml]
         args: [--strict]
+        exclude: *written-by-another-program
 
       # ansible-lint config in .ansible-lint; collections picked up from
       # ~/.ansible/collections (post-create.sh / phase2.py installs them).
@@ -42,8 +85,9 @@ repos:
       # actual run whole-repo so cross-file findings still surface.
       - id: ansible-lint
         name: ansible-lint
-        entry: ansible-lint
+        entry: python3 tools/warn_unless_ci.py ansible-lint
         language: system
+        verbose: true
         pass_filenames: false
         # (?x) = verbose regex; wraps under yamllint's 120-char limit.
         # Root-level .yml/.yaml without a leading dot catches new top-level
