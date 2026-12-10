@@ -57,39 +57,6 @@ found" rather than run logged out. `devcontainer.yml`'s smoke job fails if
 `gh` reaches the image's PATH; `test_devcontainer_smoke_test_refuses_gh` runs
 that check.
 
-## Comment style — lean terse, and feel free to tighten what's already here
-
-Default to short, single-line comments that name the non-obvious WHY at
-the line they describe. Don't mirror the dense rationale-prose blocks
-that already exist in many files here (especially under `.devcontainer/`,
-`phase2.py`, `tests/run`) — those are historical, not a style to match.
-The architectural rationale for those mechanisms lives in this CLAUDE.md;
-inline comments should at most point to the relevant section, not restate
-it.
-
-Two mechanical tells catch a misplaced comment at write-time, with no
-judgment call — don't wait to be reminded of the principle, apply the
-test:
-
-- **It names files or mechanisms other than the one it sits in.** A
-  comment that has to explain other parts of the system to justify
-  itself is describing an *arrangement*, not a local gotcha — and
-  arrangements belong in this CLAUDE.md. Leave a one-line pointer at the
-  code. (A publish-workflow comment that explains the molecule gates
-  scenario is describing something outside its own file.)
-- **Its rationale runs past ~2 lines.** That length is architecture, not
-  a line-local surprise; it has a home here.
-
-And when one change edits both a design doc and logic described by it,
-the implementation file gets a pointer — never a second copy of the same
-rationale. That co-edit is exactly when duplication gets created.
-
-When editing a file whose existing comments feel oversized for the rent
-they pay, tightening them as part of the change is welcome and doesn't
-need a separate task. Leave the load-bearing facts; cut the prose around
-them. (If you're unsure whether a comment is load-bearing, surface the
-proposed cut before applying it.)
-
 ## Devcontainer host plumbing
 
 The container-side plumbing — worktree git resolution, the host timezone, the
@@ -112,7 +79,8 @@ there rather than a copy here. What is local to this repo:
   a workspace with no git common dir is a bootstrap failure here, so
   `initialize.sh` and the container side both fail loud on it.
   `post-start.sh` is only that call; the signing bridge runs from the image at
-  the `post-start` verb. `test_devcontainer_hooks_run_the_base_image_plumbing_fail_loud`
+  the `post-start` verb.
+  `test_devcontainer_hooks_run_the_base_image_plumbing_first_and_fail_loud`
   guards both hooks.
 - **`.devcontainer/initialize.sh` is the host stub**, per-consumer by design
   (shared code shouldn't run on a developer's host). It writes
@@ -451,7 +419,7 @@ This pattern is subtle. Each piece is there for a reason:
   path exec in `{ ... } 2>/dev/null` looks equivalent but isn't — the redirect
   survives into the exec'd Python process and silently swallows its prompts
   (Python's `input()` writes prompts via libedit on macOS, which goes to
-  stderr). This bug ate a debugging session before we figured it out.
+  stderr).
 - **The fallback.** When `/dev/tty` isn't openable, exec without the redirect.
   Python then sees `sys.stdin.isatty() == False` and either uses `--host`
   non-interactively or dies with "no terminal available - pass --host
@@ -545,8 +513,9 @@ warning naming the stale value and the marker file) if the profile is gone.
 
 ### Shared module: `_dotfiles_common.py`
 
-Output helpers (`announce` / `centered_announce` / `info` / `warn` / `die` /
-`run`) and host-profile resolution (`is_profile_entry`, `resolve_host_profile`,
+Output helpers (`announce_warning` / `announce_info` / `announce_fail` /
+`centered_announce_warning` / `info` / `warn` / `die` / `run`) and
+host-profile resolution (`is_profile_entry`, `resolve_host_profile`,
 `list_host_profiles`) live in `_dotfiles_common.py` so install and uninstall
 print identically and prompt identically. So does `ansible_playbook_env`, the
 env both hand `ansible-playbook`: `ANSIBLE_CONFIG` (why: see "Lint") plus the
@@ -670,8 +639,8 @@ molecule, ansible-lint, and yamllint).
 ./tests/run molecule <role>          # one role's scenarios, in parallel (used by the CI matrix)
 ```
 
-`tests/run` imports `announce` / `info` / `warn` / `die` from
-`_dotfiles_common` so the bracket-style banners stay consistent with
+`tests/run` imports `announce_warning` / `announce_info` / `announce_fail` /
+`info` / `warn` / `die` / `run` from `_dotfiles_common` so the bracket-style banners stay consistent with
 the bootstrap.
 
 **Multi-suite invocations (`all`, `fast`, `python`, `molecule`) run every suite in parallel**,
@@ -714,7 +683,7 @@ semantics — no parallelism, no summary, exit code propagates directly.
 
 Two trade-offs the parallel mode pays:
 
-1. **Run-all-then-summarize.** A failing earlier suite no longer aborts
+1. **Run-all-then-summarize.** A failing earlier suite doesn't abort
    the run, so the others still run against a tree that may already be
    invalid. The full picture is worth more than the early abort.
 2. **Homebrew base image prep is lifted out of the molecule shard** and
@@ -1088,9 +1057,7 @@ agreement, the single owner, and the disable rule.
 Grouping is by **update type, not by manager**. Manager is the wrong axis:
 what decides whether a bump is safe to merge is how far it moves the
 version, not which tool parses the file — so a manager-axis grouping
-re-fragments every time a new pin style is added. Before this rule
-existed there was no grouping at all, and the uv docker tag alone
-accounted for 11 of the repo's first 24 Renovate PRs.
+re-fragments every time a new pin style is added.
 
 Two things about the rule are load-bearing:
 
@@ -1240,12 +1207,9 @@ Apple-Silicon devcontainer, whose DinD daemon is arm64. CI (amd64 runners)
 wouldn't notice, which is how it hides. Renovate will **not** heal it: its
 docker datasource reads the *current* digest's architecture and re-pins the
 same-arch child on every bump when it finds one, or tracks the index when it
-doesn't — so the pin's kind is sticky and must be set right by hand. This bit
-us once: the #107 canary rewrote these pins to the amd64 child (there was no
-retrievable historical *index* digest for geerlingguy's single `latest` tag),
-Renovate then arch-matched `latest` straight back to that same child and
-reported no update — a false "not managed" that was really "correctly
-unchanged". `test_molecule_images_pin_index_not_child_digest` classifies each
+doesn't — so the pin's kind is sticky and must be set right by hand. A child
+pin therefore shows in Renovate as up to date, not as unmanaged.
+`test_molecule_images_pin_index_not_child_digest` classifies each
 pin against the registry (skips offline, enforced in CI) so a child digest
 can't slip back in behind a passing `@sha256`-present check.
 
@@ -1309,8 +1273,9 @@ leave every Claude Code session failing to load a marketplace that no longer exi
 ## Conventions
 
 - Output helpers exist in both bash (`announce`, `info`, `die` — all write
-  to stderr) and Python (`announce`, `centered_announce`, `info`, `warn`,
-  `die` — both streams line-buffered after `main()` start) with parallel
+  to stderr) and Python (`announce_warning`, `announce_info`,
+  `announce_fail`, `centered_announce_warning`, `info`, `warn`, `die` — both
+  streams line-buffered after `main()` start) with parallel
   ANSI styling. Keep them consistent — a user shouldn't be able to tell
   which language printed a line. See the "Output buffering" section before
   changing which stream they write to.
