@@ -57,19 +57,6 @@ found" rather than run logged out. `devcontainer.yml`'s smoke job fails if
 `gh` reaches the image's PATH; `test_devcontainer_smoke_test_refuses_gh` runs
 that check.
 
-## Comment style
-
-What's specific to this repo:
-
-- The dense rationale-prose blocks in many files here (especially under
-  `.devcontainer/`, `phase2.py`, `tests/run`) are historical, not a style to
-  match.
-- A comment's fact belongs in this CLAUDE.md (or an ADR, for a decision that
-  was a real trade-off), with a one-line pointer left at the code, when the
-  comment names files or mechanisms other than the one it sits in (a
-  publish-workflow comment explaining the molecule gates scenario) or its
-  rationale runs past ~2 lines.
-
 ## Devcontainer host plumbing
 
 The container-side plumbing — worktree git resolution, the host timezone, the
