@@ -73,7 +73,8 @@ def push_upstream(origin: Path, name: str, text: str | None = None) -> str:
 def test_implementer_branch_at_the_default_branch_is_ok(origin: Path) -> None:
     work = clone(origin, "work")
     git(work, "switch", "-qc", "feature")
-    assert fp.check_implementer_branch(work).status == fp.OK
+    check = fp.check_implementer_branch(work)
+    assert (check.status, check.owner) == (fp.OK, fp.IMPLEMENTER)
 
 
 def test_implementer_branch_behind_with_nothing_of_its_own_fast_forwards(origin: Path) -> None:
@@ -81,7 +82,7 @@ def test_implementer_branch_behind_with_nothing_of_its_own_fast_forwards(origin:
     git(work, "switch", "-qc", "feature")
     push_upstream(origin, "upstream")
     check = fp.check_implementer_branch(work)
-    assert check.status == fp.STALE
+    assert (check.status, check.owner) == (fp.STALE, fp.IMPLEMENTER)
     assert check.action == "git merge --ff-only origin/main"
 
 
@@ -90,7 +91,7 @@ def test_implementer_branch_with_its_own_commit_stops(origin: Path) -> None:
     git(work, "switch", "-qc", "feature")
     commit(work, "mine")
     check = fp.check_implementer_branch(work)
-    assert (check.status, check.action) == (fp.STALE, "stop and ask the user")
+    assert (check.status, check.owner, check.action) == (fp.STALE, fp.USER, "stop and ask the user")
     assert "1 commit(s) of its own" in check.detail
 
 
@@ -99,7 +100,7 @@ def test_implementer_branch_with_local_changes_stops(origin: Path, tracked: bool
     work = clone(origin, "work")
     (work / ("init" if tracked else "new")).write_text("changed")
     check = fp.check_implementer_branch(work)
-    assert (check.status, check.action) == (fp.STALE, "stop and ask the user")
+    assert (check.status, check.owner, check.action) == (fp.STALE, fp.USER, "stop and ask the user")
     assert "uncommitted changes" in check.detail
 
 
@@ -137,17 +138,18 @@ def test_reviewer_branch_at_the_pr_head_is_ok(origin: Path) -> None:
     assert fp.check_reviewer_branch(work, 7, gh_runner(head)).status == fp.OK
 
 
-def test_reviewer_branch_off_the_pr_head_stops(origin: Path) -> None:
+def test_reviewer_branch_off_the_pr_head_is_the_implementers_to_fix(origin: Path) -> None:
     work = clone(origin, "work")
     check = fp.check_reviewer_branch(work, 7, gh_runner("f" * 40))
-    assert (check.status, check.action) == (fp.STALE, "stop and tell the user")
+    assert (check.status, check.owner) == (fp.STALE, fp.IMPLEMENTER)
+    assert check.action.startswith("the implementer pushes")
 
 
-def test_reviewer_branch_with_local_changes_stops(origin: Path) -> None:
+def test_reviewer_branch_with_local_changes_is_the_implementers_to_fix(origin: Path) -> None:
     work = clone(origin, "work")
     (work / "init").write_text("changed")
     check = fp.check_reviewer_branch(work, 7, gh_runner(git(work, "rev-parse", "HEAD")))
-    assert check.status == fp.STALE
+    assert (check.status, check.owner) == (fp.STALE, fp.IMPLEMENTER)
 
 
 def test_reviewer_branch_is_unverified_without_gh(origin: Path) -> None:
@@ -181,7 +183,7 @@ def test_plugin_checkout_behind_stops_and_tells_the_user_to_pull(origin: Path,
                                                                   plugin: Path) -> None:
     push_upstream(origin, "later")
     check = plugin_check(plugin)
-    assert check.status == fp.STALE
+    assert (check.status, check.owner) == (fp.STALE, fp.USER)
     assert "1 commit(s) behind origin/main" in check.detail
     assert "pull --ff-only" in check.action and "/reload-plugins" in check.action
 
@@ -195,7 +197,8 @@ def test_plugin_checkout_ahead_is_stale(plugin: Path) -> None:
 
 def test_plugin_checkout_with_local_edits_in_the_plugin_is_stale(plugin: Path) -> None:
     (plugin / "skills" / "demo" / "SKILL.md").write_text("edited")
-    assert plugin_check(plugin).status == fp.STALE
+    check = plugin_check(plugin)
+    assert (check.status, check.owner) == (fp.STALE, fp.USER)
 
 
 def test_plugin_checkout_ignores_local_files_outside_the_plugin(plugin: Path) -> None:
@@ -250,7 +253,7 @@ def test_loaded_skill_older_than_the_default_branch_is_stale(tmp_path: Path, ori
     push_upstream(origin, "tools/skills/demo/SKILL.md", "---\nname: demo\n---\nWalk $ARGUMENTS.\n")
     git(plugin.parent, "pull", "-q", "--ff-only")
     check = skill_check(plugin, transcript)
-    assert check.status == fp.STALE
+    assert (check.status, check.owner) == (fp.STALE, fp.USER)
     assert "/reload-plugins" in check.action
 
 
@@ -330,7 +333,7 @@ def test_devcontainer_built_after_its_files_changed_is_ok(tmp_path: Path) -> Non
 def test_devcontainer_older_than_its_files_needs_a_rebuild(tmp_path: Path) -> None:
     repo = devcontainer_repo(tmp_path, JAN_1 + 60)
     check = fp.check_devcontainer(repo, docker_runner(["c1"]))
-    assert check.status == fp.STALE
+    assert (check.status, check.owner) == (fp.STALE, fp.IMPLEMENTER)
     assert check.action == f"devcontainer up --workspace-folder {repo} --remove-existing-container"
 
 
@@ -388,6 +391,36 @@ def test_report_is_fresh_unless_a_check_is_stale(tmp_path: Path, origin: Path,
     push_upstream(origin, "later")
     assert fp.preflight("implementer", "demo", work, None, transcript,
                         plugin_root=plugin)["fresh"] is False
+
+
+@pytest.mark.parametrize(("role", "pr", "owners"), [
+    ("implementer", None, [fp.IMPLEMENTER, fp.USER, fp.USER, fp.IMPLEMENTER]),
+    ("reviewer", 7, [fp.IMPLEMENTER, fp.USER, fp.USER, fp.IMPLEMENTER]),
+])
+def test_report_names_an_owner_for_every_check(tmp_path: Path, origin: Path, plugin: Path,
+                                               role: str, pr: int | None,
+                                               owners: list[str]) -> None:
+    work = clone(origin, "work")
+    runner = gh_runner(git(work, "rev-parse", "HEAD"))
+    report = fp.preflight(role, "demo", work, pr, None, plugin_root=plugin, runner=runner)
+    assert [c["owner"] for c in report["checks"]] == owners
+
+
+def test_report_runs_only_the_named_checks(tmp_path: Path, origin: Path, plugin: Path) -> None:
+    work = clone(origin, "work")
+    commit(work, "mine")  # a stale branch check, which `only` must leave out
+    report = fp.preflight("implementer", "demo", work, None, None, plugin_root=plugin,
+                          only=["devcontainer"])
+    assert [c["name"] for c in report["checks"]] == ["devcontainer"]
+    assert report["fresh"] is True
+
+
+def test_main_runs_only_the_checks_named_with_check(tmp_path: Path, capsys) -> None:
+    git(tmp_path, "init", "-q")
+    assert fp.main(["--role", "implementer", "--skill", "x", "--repo", str(tmp_path),
+                    "--check", "devcontainer"]) == 0
+    report = json.loads(capsys.readouterr().out)
+    assert [c["name"] for c in report["checks"]] == ["devcontainer"]
 
 
 def test_main_requires_a_pr_for_a_reviewer(capsys) -> None:

@@ -2,9 +2,10 @@
 """Report whether a work-item session is starting from current code and skills.
 
 Prints a JSON report of four checks, each `ok`, `stale` or `unverified`, with
-the action a stale result calls for. It changes nothing: the skill that runs it
-acts on the report. See the plugin README ("Freshness preflight") for what each
-check compares. Standard library only, because it runs on the host.
+the action a stale result calls for and who owns that fix (`implementer` or
+`user`). It changes nothing: the skill that runs it acts on the report. See the
+plugin README ("Freshness preflight") for what each check compares. Standard
+library only, because it runs on the host.
 """
 import argparse
 import json
@@ -12,12 +13,14 @@ import os
 import re
 import subprocess
 import sys
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Collection, Iterable, Sequence
 from dataclasses import asdict, dataclass
 from datetime import datetime
 from pathlib import Path
 
 OK, STALE, UNVERIFIED = "ok", "stale", "unverified"
+IMPLEMENTER, USER = "implementer", "user"
+CHECKS = ("branch", "plugin", "skill", "devcontainer")
 PLUGIN_ROOT = Path(__file__).resolve().parents[1]
 SKILL_PREFIX = "Base directory for this skill: "
 # What Claude Code substitutes into a skill body when it loads it.
@@ -51,6 +54,7 @@ def run(argv: Sequence[str], timeout: int = 120) -> Result:
 @dataclass
 class Check:
     name: str
+    owner: str  # who fixes a stale result; skills route on it
     status: str
     detail: str
     action: str = ""
@@ -97,19 +101,22 @@ def dirty(repo: Path, *paths: str, runner: Runner = run) -> bool:
 def check_implementer_branch(repo: Path, runner: Runner = run) -> Check:
     base, why = fetch_default(repo, runner)
     if base is None:
-        return Check("branch", UNVERIFIED, why)
+        return Check("branch", IMPLEMENTER, UNVERIFIED, why)
     own = count(repo, f"{base}..HEAD", runner)
     behind = count(repo, f"HEAD..{base}", runner)
     if own is None or behind is None:
-        return Check("branch", UNVERIFIED, f"couldn't compare HEAD with {base}")
+        return Check("branch", IMPLEMENTER, UNVERIFIED, f"couldn't compare HEAD with {base}")
     if own or dirty(repo, runner=runner):
+        # Whether that work belongs here is the user's call, not the implementer's.
         changes = f"{own} commit(s) of its own" if own else "uncommitted changes"
-        return Check("branch", STALE, f"the branch has {changes}, so it may not start from {base}",
+        return Check("branch", USER, STALE,
+                     f"the branch has {changes}, so it may not start from {base}",
                      "stop and ask the user")
     if behind:
-        return Check("branch", STALE, f"the branch is {behind} commit(s) behind {base}",
+        return Check("branch", IMPLEMENTER, STALE,
+                     f"the branch is {behind} commit(s) behind {base}",
                      f"git merge --ff-only {base}")
-    return Check("branch", OK, f"the branch is at {base}")
+    return Check("branch", IMPLEMENTER, OK, f"the branch is at {base}")
 
 
 def check_reviewer_branch(repo: Path, pr: int, runner: Runner = run) -> Check:
@@ -118,17 +125,20 @@ def check_reviewer_branch(repo: Path, pr: int, runner: Runner = run) -> Check:
         head = json.loads(view.out)["headRefOid"] if view.ok else None
     except (ValueError, KeyError):
         head = None
+    # A reviewer shares the implementer's checkout, so the implementer fixes it.
     if not head:
-        return Check("branch", UNVERIFIED, f"couldn't read PR #{pr}'s head with `gh`")
+        return Check("branch", IMPLEMENTER, UNVERIFIED, f"couldn't read PR #{pr}'s head with `gh`")
     git(repo, "fetch", "--quiet", "origin", runner=runner)
     local = git(repo, "rev-parse", "HEAD", runner=runner).out.strip()
     if local != head:
-        return Check("branch", STALE, f"local HEAD {local[:12]} isn't PR #{pr}'s head {head[:12]}",
-                     "stop and tell the user")
+        return Check("branch", IMPLEMENTER, STALE,
+                     f"local HEAD {local[:12]} isn't PR #{pr}'s head {head[:12]}",
+                     "the implementer pushes its local commits, or explains the difference")
     if dirty(repo, runner=runner):
-        return Check("branch", STALE, "the checkout has uncommitted changes on top of the PR head",
-                     "stop and tell the user")
-    return Check("branch", OK, f"local HEAD is PR #{pr}'s head {head[:12]}")
+        return Check("branch", IMPLEMENTER, STALE,
+                     "the checkout has uncommitted changes on top of the PR head",
+                     "the implementer commits or discards them, or explains them")
+    return Check("branch", IMPLEMENTER, OK, f"local HEAD is PR #{pr}'s head {head[:12]}")
 
 
 def plugin_checkout(plugin_root: Path, runner: Runner = run) -> tuple[Path | None, str | None, str]:
@@ -143,21 +153,22 @@ def plugin_checkout(plugin_root: Path, runner: Runner = run) -> tuple[Path | Non
 
 def check_plugin_checkout(plugin_root: Path, checkout: Path | None, base: str | None, why: str,
                           runner: Runner = run) -> Check:
+    # The checkout is the user's live install: only the user pulls or cleans it.
     if checkout is None or base is None:
-        return Check("plugin", UNVERIFIED, why)
+        return Check("plugin", USER, UNVERIFIED, why)
     fix = (f"the user runs `git -C {checkout} pull --ff-only`, then `/reload-plugins` "
            "(or starts a new session) and runs the command again")
     behind = count(checkout, f"HEAD..{base}", runner)
     own = count(checkout, f"{base}..HEAD", runner)
     if own is None or behind is None:
-        return Check("plugin", UNVERIFIED, f"couldn't compare {checkout}'s HEAD with {base}")
+        return Check("plugin", USER, UNVERIFIED, f"couldn't compare {checkout}'s HEAD with {base}")
     if own or behind:
         state = f"{behind} behind and {own} ahead of" if own else f"{behind} commit(s) behind"
-        return Check("plugin", STALE, f"{checkout} is {state} {base}", "stop; " + fix)
+        return Check("plugin", USER, STALE, f"{checkout} is {state} {base}", "stop; " + fix)
     if dirty(checkout, str(plugin_root), runner=runner):
-        return Check("plugin", STALE, f"{plugin_root} has uncommitted changes",
+        return Check("plugin", USER, STALE, f"{plugin_root} has uncommitted changes",
                      "stop and tell the user")
-    return Check("plugin", OK, f"{checkout} is at {base}")
+    return Check("plugin", USER, OK, f"{checkout} is at {base}")
 
 
 def skill_body(text: str) -> str:
@@ -212,23 +223,26 @@ def find_transcript(session_id: str, config_dir: Path) -> Path | None:
 
 def check_loaded_skill(plugin_root: Path, skill: str, transcript: Path | None,
                        checkout: Path | None, base: str | None, runner: Runner = run) -> Check:
+    # Only the user can reload a session's skills.
     if checkout is None or base is None:
-        return Check("skill", UNVERIFIED, "couldn't find the plugin checkout's default branch")
+        return Check("skill", USER, UNVERIFIED,
+                     "couldn't find the plugin checkout's default branch")
     if transcript is None:
-        return Check("skill", UNVERIFIED, "couldn't find this session's transcript")
+        return Check("skill", USER, UNVERIFIED, "couldn't find this session's transcript")
     skill_dir = plugin_root / "skills" / skill
     loaded = last_loaded(transcript, skill_dir)
     if loaded is None:
-        return Check("skill", UNVERIFIED, f"the transcript doesn't show {skill_dir} being loaded")
+        return Check("skill", USER, UNVERIFIED,
+                     f"the transcript doesn't show {skill_dir} being loaded")
     rel = (skill_dir / "SKILL.md").relative_to(checkout)
     shown = git(checkout, "show", f"{base}:{rel}", runner=runner)
     if not shown.ok:
-        return Check("skill", STALE, f"{rel} isn't on {base}", "stop and tell the user")
+        return Check("skill", USER, STALE, f"{rel} isn't on {base}", "stop and tell the user")
     if not matches_loaded(skill_body(shown.out), loaded):
-        return Check("skill", STALE, f"the loaded {skill} differs from {rel} on {base}",
+        return Check("skill", USER, STALE, f"the loaded {skill} differs from {rel} on {base}",
                      "stop; the user runs `/reload-plugins` (or starts a new session) and "
                      "runs the command again")
-    return Check("skill", OK, f"the loaded {skill} matches {base}")
+    return Check("skill", USER, OK, f"the loaded {skill} matches {base}")
 
 
 def devcontainer_files(repo: Path, runner: Runner = run) -> list[Path]:
@@ -246,28 +260,31 @@ def parse_created(stamp: str) -> float:
 
 
 def check_devcontainer(repo: Path, runner: Runner = run) -> Check:
+    def result(status: str, detail: str, action: str = "") -> Check:
+        return Check("devcontainer", IMPLEMENTER, status, detail, action)
+
     files = devcontainer_files(repo, runner)
     if not files:
-        return Check("devcontainer", OK, "the checkout has no devcontainer")
+        return result(OK, "the checkout has no devcontainer")
     ps = runner(["docker", "ps", "--filter", f"label=devcontainer.local_folder={repo}",
                  "--format", "{{.ID}}"])
     if not ps.ok:
-        return Check("devcontainer", UNVERIFIED, "couldn't list containers with `docker ps`")
+        return result(UNVERIFIED, "couldn't list containers with `docker ps`")
     ids = ps.out.split()
     if not ids:
-        return Check("devcontainer", OK, "no devcontainer is running for this checkout")
+        return result(OK, "no devcontainer is running for this checkout")
     newest = max(files, key=lambda p: p.stat().st_mtime)
     for cid in ids:
         created = runner(["docker", "inspect", "--format", "{{.Created}}", cid])
         try:
             started = parse_created(created.out)
         except ValueError:
-            return Check("devcontainer", UNVERIFIED, f"couldn't read container {cid}'s creation time")
+            return result(UNVERIFIED, f"couldn't read container {cid}'s creation time")
         if newest.stat().st_mtime > started:
-            return Check("devcontainer", STALE,
-                         f"{newest.relative_to(repo)} changed after container {cid} was created",
-                         f"devcontainer up --workspace-folder {repo} --remove-existing-container")
-    return Check("devcontainer", OK, "the running devcontainer postdates every devcontainer file")
+            return result(STALE,
+                          f"{newest.relative_to(repo)} changed after container {cid} was created",
+                          f"devcontainer up --workspace-folder {repo} --remove-existing-container")
+    return result(OK, "the running devcontainer postdates every devcontainer file")
 
 
 # --------------------------------------------------------------------------- #
@@ -276,16 +293,23 @@ def check_devcontainer(repo: Path, runner: Runner = run) -> Check:
 
 
 def preflight(role: str, skill: str, repo: Path, pr: int | None, transcript: Path | None,
-              plugin_root: Path = PLUGIN_ROOT, runner: Runner = run) -> dict:
-    branch = (check_reviewer_branch(repo, pr, runner) if role == "reviewer" and pr is not None
-              else check_implementer_branch(repo, runner))
-    checkout, base, why = plugin_checkout(plugin_root, runner)
-    checks = [
-        branch,
-        check_plugin_checkout(plugin_root, checkout, base, why, runner),
-        check_loaded_skill(plugin_root, skill, transcript, checkout, base, runner),
-        check_devcontainer(repo, runner),
-    ]
+              plugin_root: Path = PLUGIN_ROOT, runner: Runner = run,
+              only: Collection[str] = CHECKS) -> dict:
+    """Run the checks named in `only`, in `CHECKS` order."""
+    checks = []
+    if "branch" in only:
+        reviewer = role == "reviewer" and pr is not None
+        checks.append(check_reviewer_branch(repo, pr, runner) if reviewer
+                      else check_implementer_branch(repo, runner))
+    if "plugin" in only or "skill" in only:
+        checkout, base, why = plugin_checkout(plugin_root, runner)
+        if "plugin" in only:
+            checks.append(check_plugin_checkout(plugin_root, checkout, base, why, runner))
+        if "skill" in only:
+            checks.append(
+                check_loaded_skill(plugin_root, skill, transcript, checkout, base, runner))
+    if "devcontainer" in only:
+        checks.append(check_devcontainer(repo, runner))
     return {
         "fresh": all(c.status != STALE for c in checks),
         "checks": [asdict(c) for c in checks],
@@ -298,6 +322,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--skill", required=True, help="the running skill's directory name")
     parser.add_argument("--pr", type=int, help="the PR a reviewer reviews")
     parser.add_argument("--repo", default=".", help="the checkout the session works in")
+    parser.add_argument("--check", action="append", choices=CHECKS, dest="only",
+                        help="run only this check (repeatable; default: all)")
     args = parser.parse_args(argv)
     if args.role == "reviewer" and args.pr is None:
         parser.error("--role reviewer needs --pr")
@@ -307,7 +333,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     session = os.environ.get("CLAUDE_CODE_SESSION_ID", "")
     config_dir = Path(os.environ.get("CLAUDE_CONFIG_DIR", "~/.claude")).expanduser()
     transcript = find_transcript(session, config_dir) if session else None
-    report = preflight(args.role, args.skill, Path(top.out.strip()), args.pr, transcript)
+    report = preflight(args.role, args.skill, Path(top.out.strip()), args.pr, transcript,
+                       only=args.only or CHECKS)
     print(json.dumps(report, indent=2))
     return 0
 
