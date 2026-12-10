@@ -59,9 +59,14 @@ and both reviewers' verdicts coming back; Round 1 is the reviewers' first pass.
   `EnterWorktree`) puts worktrees under the main checkout's `.claude/worktrees`, which is
   ruled out: repo-wide tools would see such a worktree as part of the main checkout's state.
   That directory is kept locked (`root`, mode `000`) to enforce it. A subagent started with no
-  `isolation` runs `/simplify` there and reports the diff. It first checks it is in that
-  worktree and nowhere else, and stops without running `/simplify` if not. The reviewer then
-  removes the worktree, and checks that its own checkout is still clean. The path is fixed
+  `isolation` runs `/simplify` there and reports the diff. Nothing pins that subagent's
+  working directory: it starts in the reviewer's checkout, which the implementer and the
+  correctness reviewer share. What keeps `/simplify` out of it is the subagent running every
+  command with `cd <worktree> &&` and every file tool on an absolute path under the worktree.
+  It checks first that the worktree is the one the reviewer added, and stops without running
+  `/simplify` if not. The reviewer records its checkout's state before the run and compares
+  it afterwards, so a stray edit is caught and reported, though not prevented. It then removes
+  the worktree. The path is fixed
   per PR, so a rerun after an interrupted one finds the leftover and removes it before adding
   the worktree again; `/dev-cleanup` wouldn't offer it (see "dev-cleanup design" below).
 - **Shared threads.** A reviewer whose finding covers the same concern as the other's thread
@@ -98,8 +103,9 @@ the implementer quotes the user's words to the reviewers.
 - **`branch`.** For the implementer, after a fetch: a branch with commits of its own or
   uncommitted changes is `user`-owned, since whether that work belongs is the user's call; one
   that is only behind `origin/<default>` is `implementer`-owned and fast-forwarded. For a
-  reviewer (`--pr`): local HEAD must be the PR's head, with no local changes. That checkout is
-  the implementer's, so the fix is `implementer`-owned: push, commit or discard, or explain.
+  reviewer (`--pr`): local HEAD must be the PR's head, with no local changes. A HEAD that
+  differs is `implementer`-owned, since the implementer pushes that branch. Uncommitted changes
+  are `user`-owned: the checkout is shared, and they may be the user's own edits.
 - **`plugin`** (`user`-owned). The checkout the running plugin was loaded from must be at its
   remote's default branch after a fetch, with no local changes in the plugin folder. The fix
   is the user's: `git pull --ff-only`, then `/reload-plugins` or a new session. The skill

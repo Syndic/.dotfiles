@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Report whether a work-item session is starting from current code and skills.
 
-Prints a JSON report of four checks, each `ok`, `stale` or `unverified`, with
+Prints a JSON report of four checks (or only those named with `--check`), each
+`ok`, `stale` or `unverified`, with
 the action a stale result calls for and who owns that fix (`implementer` or
 `user`). It changes nothing: the skill that runs it acts on the report. See the
 plugin README ("Freshness preflight") for what each check compares. Standard
@@ -138,7 +139,7 @@ def check_reviewer_branch(repo: Path, pr: int, runner: Runner = run) -> Check:
     if dirty(repo, runner=runner):
         return Check("branch", STALE,
                      "the checkout has uncommitted changes on top of the PR head",
-                     "the implementer commits or discards them, or explains them", owner=USER)
+                     "stop and tell the user", owner=USER)
     return Check("branch", OK, f"local HEAD is PR #{pr}'s head {head[:12]}")
 
 

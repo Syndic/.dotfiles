@@ -145,11 +145,12 @@ def test_reviewer_branch_off_the_pr_head_is_the_implementers_to_fix(origin: Path
     assert check.action.startswith("the implementer pushes")
 
 
-def test_reviewer_branch_with_local_changes_is_the_implementers_to_fix(origin: Path) -> None:
+def test_reviewer_branch_with_local_changes_is_the_users_to_fix(origin: Path) -> None:
     work = clone(origin, "work")
     (work / "init").write_text("changed")
     check = fp.check_reviewer_branch(work, 7, gh_runner(git(work, "rev-parse", "HEAD")))
-    assert (check.status, check.owner) == (fp.STALE, fp.IMPLEMENTER)
+    assert (check.status, check.owner, check.action) == (fp.STALE, fp.USER,
+                                                         "stop and tell the user")
 
 
 def test_reviewer_branch_is_unverified_without_gh(origin: Path) -> None:

@@ -196,8 +196,8 @@ characters), handle what woke you, then check step 5's condition:
   That finding isn't the PR's, and it's yours to fix without the user: no
   `PushNotification`, no wait. Once no reviewer's turn is running, fix each:
   - `devcontainer`: run its `action`;
-  - `branch`: push the local commits the PR head lacks, or commit or discard
-    uncommitted changes, once you know why they're there.
+  - `branch` (local HEAD isn't the PR head): push the local commits the PR
+    head lacks, once you know why they're there.
 
   Then message that reviewer to run its preflight again and redo Round 1. That
   message isn't a round. If you can't explain a `branch` difference, or the same
