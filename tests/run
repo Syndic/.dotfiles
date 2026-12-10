@@ -48,7 +48,7 @@ import subprocess
 import sys
 import tempfile
 import time
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from typing import NamedTuple, Self
@@ -109,17 +109,11 @@ class Suite:
     homebrew's scenarios to build/pull their shared base image without
     racing each other on `docker build`. Multi-command suites (molecule)
     wrap their commands in `bash -c '... && ...'` so they're still one
-    Popen-able invocation. `env` is merged over this process's environment
-    for the suite's subprocess."""
+    Popen-able invocation."""
 
     name: str
     argv: list[str]
     prepare: Callable[[], None] | None = None
-    env: Mapping[str, str] | None = None
-
-    def environ(self) -> dict[str, str] | None:
-        """The subprocess environment, or None to inherit this one unchanged."""
-        return {**os.environ, **self.env} if self.env else None
 
 
 HOMEBREW_IMAGE_DIR = REPO_ROOT / "roles" / "homebrew" / "molecule"
@@ -201,9 +195,7 @@ BASH_SUITE = Suite("bash", ["bats", "tests/bash"])
 # CI's `lint` job runs the same pre-commit command; CI=true makes the checks that
 # can't fix files fail rather than warn. See CLAUDE.md "Lint".
 LINT_SUITE = Suite(
-    "lint",
-    ["pre-commit", "run", "--all-files", "--show-diff-on-failure"],
-    env={"CI": "true"},
+    "lint", ["env", "CI=true", "pre-commit", "run", "--all-files", "--show-diff-on-failure"]
 )
 
 
@@ -282,7 +274,7 @@ def pull_images(target_role: str | None) -> int:
 def run_single_suite(suite: Suite) -> int:
     if suite.prepare is not None:
         suite.prepare()
-    return subprocess.call(suite.argv, cwd=REPO_ROOT, env=suite.environ())
+    return subprocess.call(suite.argv, cwd=REPO_ROOT)
 
 
 # --------------------------------------------------------------------------- #
@@ -325,7 +317,6 @@ class ParallelRunner:
             with open(log, "wb", buffering=0) as f:
                 proc = subprocess.Popen(
                     s.argv, stdout=f, stderr=subprocess.STDOUT, cwd=REPO_ROOT,
-                    env=s.environ(),
                 )
             self.runs.append(SuiteRun(s, proc, log, time.time()))
 

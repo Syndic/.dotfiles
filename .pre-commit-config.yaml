@@ -1,8 +1,6 @@
 ---
-# Two kinds of hook; see CLAUDE.md "Lint". Fixers rewrite files, which stops
-# the commit locally and fails CI. Checks that can't fix files run through
-# tools/warn_unless_ci.py: they warn locally and fail CI. A wrapped hook sets
-# `verbose: true`, or pre-commit hides a passing hook's output and the warning.
+# Two kinds of hook: fixers run directly; checks that can't fix files run
+# through tools/warn_unless_ci.py with `verbose: true`. See CLAUDE.md "Lint".
 repos:
   - repo: local
     hooks:
@@ -77,7 +75,6 @@ repos:
         verbose: true
         types: [yaml]
         args: [--strict]
-        exclude: *written-by-another-program
 
       # ansible-lint config in .ansible-lint; collections picked up from
       # ~/.ansible/collections (post-create.sh / phase2.py installs them).
