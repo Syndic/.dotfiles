@@ -28,8 +28,8 @@ unchanged.
   changed docs as a newcomer would, re-checks each round's fixes, and replies to and resolves
   its own threads. User-invoked only, as the session's starting prompt.
 - **`cleanup-review-work-item`**: the **cleanup reviewer**. In Round 1 it runs `/simplify`
-  (reuse, simplification, efficiency, altitude) in an isolated subagent worktree at the PR
-  head, throws the applied changes away, and posts each finding as a summary once the
+  (reuse, simplification, efficiency, altitude) in a throwaway worktree at the PR head,
+  throws the applied changes away, and posts each finding as a summary once the
   correctness reviewer's Round 1 is in. Its final message carries each finding's diff, which
   the implementer applies locally. Later rounds re-check the fixes. User-invoked only, as the
   session's starting prompt.
@@ -52,11 +52,23 @@ and both reviewers' verdicts coming back; Round 1 is the reviewers' first pass.
   Round 1, the cleanup reviewer runs `/simplify` straight away but posts nothing until the
   implementer tells it the correctness reviewer's Round 1 has ended. `/simplify` runs in
   Round 1 only.
-- **Isolation.** `/simplify` always applies its fixes. So it runs in a subagent started with
-  `isolation: "worktree"`, which detaches at the PR head, reports the diff, and discards it, so
-  the worktree is removed. Claude Code tells an isolated agent to continue in place if its
-  worktree can't be made; the subagent instead stops without running `/simplify`. The cleanup
-  reviewer removes any worktree or `worktree-agent-*` branch its subagent left behind.
+- **Isolation.** `/simplify` always applies its fixes, so it runs in a throwaway worktree.
+  The cleanup reviewer adds it itself, with `git worktree add --detach` at the PR head, at
+  `~/Work/worktrees/<repo>/agent-cleanup-<pr>`, where `<repo>` is the main checkout's base
+  name. Claude Code's own isolation (the `Agent` tool's `isolation: "worktree"`, and
+  `EnterWorktree`) puts worktrees under the main checkout's `.claude/worktrees`, which is
+  ruled out: repo-wide tools would see such a worktree as part of the main checkout's state.
+  That directory is kept locked (`root`, mode `000`) to enforce it. A subagent started with no
+  `isolation` runs `/simplify` there and reports the diff. Nothing pins that subagent's
+  working directory: it starts in the reviewer's checkout, which the implementer and the
+  correctness reviewer share. What keeps `/simplify` out of it is the subagent running every
+  command with `cd <worktree> &&` and every file tool on an absolute path under the worktree.
+  It checks first that the worktree is the one the reviewer added, and stops without running
+  `/simplify` if not. The reviewer records its checkout's state before the run and compares
+  it afterwards, so a stray edit is caught and reported, though not prevented. It then removes
+  the worktree. The path is fixed
+  per PR, so a rerun after an interrupted one finds the leftover and removes it before adding
+  the worktree again; `/dev-cleanup` wouldn't offer it (see "dev-cleanup design" below).
 - **Shared threads.** A reviewer whose finding covers the same concern as the other's thread
   replies there instead of opening a new one, and tracks the thread by id as its own finding.
   It replies `Satisfied` once the fix covers its concern. The opener resolves the thread only
@@ -74,32 +86,47 @@ and both reviewers' verdicts coming back; Round 1 is the reviewers' first pass.
 `scripts/freshness_preflight.py` runs on the host as the first step of `implement-work-item`
 and of both reviewer skills, before any code or work item is read. It uses only the standard
 library. It changes nothing: it prints a JSON report, one entry per check, each `ok`, `stale`
-(with the action it calls for) or `unverified` (it couldn't tell, for example offline). The
-skill acts on the report: a stale result stops the run, except, for the implementer, a branch
-with nothing of its own (fast-forwarded) and a stale devcontainer (rebuilt). Reviewers stop on
-every stale result. An unverified one is named and the run continues. A stale check the user
-has accepted by name, such as while testing an unmerged change to these skills, doesn't stop
-the run either; the implementer quotes the user's words to the reviewers.
+(with the action it calls for) or `unverified` (it couldn't tell, for example offline), and
+each with the `owner` of its fix, `implementer` or `user`. The skills route on the owner:
+
+- **The implementer** runs the action of a stale `implementer`-owned check itself and stops
+  for the user on a `user`-owned one.
+- **Reviewers** stop on every stale result, reporting each check's owner, and never fix
+  anything themselves. The implementer fixes an `implementer`-owned one without involving
+  the user and has the reviewer run its preflight again. Anything `user`-owned, or that the
+  implementer can't explain or fix, goes to the user.
+
+An unverified result is named and the run continues. A stale check the user has accepted by
+name, such as while testing an unmerged change to these skills, doesn't stop the run either;
+the implementer quotes the user's words to the reviewers.
 
 - **`branch`.** For the implementer, after a fetch: a branch with commits of its own or
-  uncommitted changes stops the run; one that is only behind `origin/<default>` is
-  fast-forwarded. For a reviewer (`--pr`): local HEAD must be the PR's head, with no local
-  changes. Reviewers never move a branch.
-- **`plugin`.** The checkout the running plugin was loaded from must be at its remote's
-  default branch after a fetch, with no local changes in the plugin folder. The fix is the
-  user's: `git pull --ff-only`, then `/reload-plugins` or a new session. The skill never pulls
-  it, because it is the user's live install.
-- **`skill`.** The body this session loaded for the running skill must match its `SKILL.md`
-  on that default branch. The script reads the load from the session's transcript
-  (`$CLAUDE_CODE_SESSION_ID` under `$CLAUDE_CONFIG_DIR/projects/`, default
-  `~/.claude/projects/`), so it catches a checkout
-  pulled after the session loaded its skills. Placeholders such as `$ARGUMENTS` are matched
-  as wildcards.
-- **`devcontainer`.** A devcontainer running for the checkout (matched by its
-  `devcontainer.local_folder` label) is stale if any file under `.devcontainer/`, or a root
-  `.devcontainer.json`, changed after the container was created. Gitignored files (such as
-  `__pycache__/`) don't count. The action rebuilds it with
+  uncommitted changes is `user`-owned, since whether that work belongs is the user's call; one
+  that is only behind `origin/<default>` is `implementer`-owned and fast-forwarded. For a
+  reviewer (`--pr`): local HEAD must be the PR's head, with no local changes. A HEAD that
+  differs is `implementer`-owned, since the implementer pushes that branch. Uncommitted changes
+  are `user`-owned: the checkout is shared, and they may be the user's own edits.
+- **`plugin`** (`user`-owned). The checkout the running plugin was loaded from must be at its
+  remote's default branch after a fetch, with no local changes in the plugin folder. The fix
+  is the user's: `git pull --ff-only`, then `/reload-plugins` or a new session. The skill
+  never pulls it, because it is the user's live install.
+- **`skill`** (`user`-owned). The body this session loaded for the running skill must match
+  its `SKILL.md` on that default branch. The script reads the load from the session's
+  transcript (`$CLAUDE_CODE_SESSION_ID` under `$CLAUDE_CONFIG_DIR/projects/`, default
+  `~/.claude/projects/`), so it catches a checkout pulled after the session loaded its
+  skills. Placeholders such as `$ARGUMENTS` are matched as wildcards.
+- **`devcontainer`** (`implementer`-owned). A devcontainer running for the checkout (matched
+  by its `devcontainer.local_folder` label) is stale if any file under `.devcontainer/`, or a
+  root `.devcontainer.json`, changed after the container was created. Gitignored files (such
+  as `__pycache__/`) don't count. The action rebuilds it with
   `devcontainer up --remove-existing-container`.
+
+The reviewers share the implementer's checkout and devcontainer, so the implementer's own
+edits to devcontainer files would leave both stale for them. The implementer therefore reruns
+the devcontainer check alone (`--check devcontainer`; `--check` names one check and can be
+repeated) after its last edit and before validating anything it will push, rebuilding if it
+is stale. It rebuilds only while no reviewer's turn is running, since the rebuild removes the
+container and kills any command in flight there.
 
 The Claude Code version isn't checked: a session can't update the app it runs in, and the
 app announces its own updates.

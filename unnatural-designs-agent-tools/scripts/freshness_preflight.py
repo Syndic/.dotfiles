@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """Report whether a work-item session is starting from current code and skills.
 
-Prints a JSON report of four checks, each `ok`, `stale` or `unverified`, with
-the action a stale result calls for. It changes nothing: the skill that runs it
-acts on the report. See the plugin README ("Freshness preflight") for what each
-check compares. Standard library only, because it runs on the host.
+Prints a JSON report of four checks (or only those named with `--check`), each
+`ok`, `stale` or `unverified`, with
+the action a stale result calls for and who owns that fix (`implementer` or
+`user`). It changes nothing: the skill that runs it acts on the report. See the
+plugin README ("Freshness preflight") for what each check compares. Standard
+library only, because it runs on the host.
 """
 import argparse
 import json
@@ -12,12 +14,16 @@ import os
 import re
 import subprocess
 import sys
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Collection, Iterable, Sequence
 from dataclasses import asdict, dataclass
 from datetime import datetime
 from pathlib import Path
 
 OK, STALE, UNVERIFIED = "ok", "stale", "unverified"
+IMPLEMENTER, USER = "implementer", "user"
+# Who fixes each check's stale result by default; skills route on it.
+OWNERS = {"branch": IMPLEMENTER, "plugin": USER, "skill": USER, "devcontainer": IMPLEMENTER}
+CHECKS = tuple(OWNERS)
 PLUGIN_ROOT = Path(__file__).resolve().parents[1]
 SKILL_PREFIX = "Base directory for this skill: "
 # What Claude Code substitutes into a skill body when it loads it.
@@ -54,6 +60,10 @@ class Check:
     status: str
     detail: str
     action: str = ""
+    owner: str = ""  # defaults to OWNERS[name]
+
+    def __post_init__(self) -> None:
+        self.owner = self.owner or OWNERS[self.name]
 
 
 # --------------------------------------------------------------------------- #
@@ -105,7 +115,7 @@ def check_implementer_branch(repo: Path, runner: Runner = run) -> Check:
     if own or dirty(repo, runner=runner):
         changes = f"{own} commit(s) of its own" if own else "uncommitted changes"
         return Check("branch", STALE, f"the branch has {changes}, so it may not start from {base}",
-                     "stop and ask the user")
+                     "stop and ask the user", owner=USER)
     if behind:
         return Check("branch", STALE, f"the branch is {behind} commit(s) behind {base}",
                      f"git merge --ff-only {base}")
@@ -123,11 +133,13 @@ def check_reviewer_branch(repo: Path, pr: int, runner: Runner = run) -> Check:
     git(repo, "fetch", "--quiet", "origin", runner=runner)
     local = git(repo, "rev-parse", "HEAD", runner=runner).out.strip()
     if local != head:
-        return Check("branch", STALE, f"local HEAD {local[:12]} isn't PR #{pr}'s head {head[:12]}",
-                     "stop and tell the user")
+        return Check("branch", STALE,
+                     f"local HEAD {local[:12]} isn't PR #{pr}'s head {head[:12]}",
+                     "the implementer pushes its local commits, or explains the difference")
     if dirty(repo, runner=runner):
-        return Check("branch", STALE, "the checkout has uncommitted changes on top of the PR head",
-                     "stop and tell the user")
+        return Check("branch", STALE,
+                     "the checkout has uncommitted changes on top of the PR head",
+                     "stop and tell the user", owner=USER)
     return Check("branch", OK, f"local HEAD is PR #{pr}'s head {head[:12]}")
 
 
@@ -276,16 +288,23 @@ def check_devcontainer(repo: Path, runner: Runner = run) -> Check:
 
 
 def preflight(role: str, skill: str, repo: Path, pr: int | None, transcript: Path | None,
-              plugin_root: Path = PLUGIN_ROOT, runner: Runner = run) -> dict:
-    branch = (check_reviewer_branch(repo, pr, runner) if role == "reviewer" and pr is not None
-              else check_implementer_branch(repo, runner))
-    checkout, base, why = plugin_checkout(plugin_root, runner)
-    checks = [
-        branch,
-        check_plugin_checkout(plugin_root, checkout, base, why, runner),
-        check_loaded_skill(plugin_root, skill, transcript, checkout, base, runner),
-        check_devcontainer(repo, runner),
-    ]
+              plugin_root: Path = PLUGIN_ROOT, runner: Runner = run,
+              only: Collection[str] = CHECKS) -> dict:
+    """Run the checks named in `only`, in `CHECKS` order."""
+    checks = []
+    if "branch" in only:
+        reviewer = role == "reviewer" and pr is not None
+        checks.append(check_reviewer_branch(repo, pr, runner) if reviewer
+                      else check_implementer_branch(repo, runner))
+    if "plugin" in only or "skill" in only:
+        checkout, base, why = plugin_checkout(plugin_root, runner)
+        if "plugin" in only:
+            checks.append(check_plugin_checkout(plugin_root, checkout, base, why, runner))
+        if "skill" in only:
+            checks.append(
+                check_loaded_skill(plugin_root, skill, transcript, checkout, base, runner))
+    if "devcontainer" in only:
+        checks.append(check_devcontainer(repo, runner))
     return {
         "fresh": all(c.status != STALE for c in checks),
         "checks": [asdict(c) for c in checks],
@@ -298,6 +317,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--skill", required=True, help="the running skill's directory name")
     parser.add_argument("--pr", type=int, help="the PR a reviewer reviews")
     parser.add_argument("--repo", default=".", help="the checkout the session works in")
+    parser.add_argument("--check", action="append", choices=CHECKS, dest="only",
+                        help="run only this check (repeatable; default: all)")
     args = parser.parse_args(argv)
     if args.role == "reviewer" and args.pr is None:
         parser.error("--role reviewer needs --pr")
@@ -306,8 +327,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         parser.error(f"{args.repo} isn't in a git checkout")
     session = os.environ.get("CLAUDE_CODE_SESSION_ID", "")
     config_dir = Path(os.environ.get("CLAUDE_CONFIG_DIR", "~/.claude")).expanduser()
-    transcript = find_transcript(session, config_dir) if session else None
-    report = preflight(args.role, args.skill, Path(top.out.strip()), args.pr, transcript)
+    only = args.only or CHECKS
+    transcript = find_transcript(session, config_dir) if session and "skill" in only else None
+    report = preflight(args.role, args.skill, Path(top.out.strip()), args.pr, transcript, only=only)
     print(json.dumps(report, indent=2))
     return 0
 

@@ -38,16 +38,13 @@ python3 "${CLAUDE_PLUGIN_ROOT}/scripts/freshness_preflight.py" --role implemente
 ```
 
 It prints JSON with a `status` per check (`ok`, `stale` or `unverified`), a
-`detail` and, for a stale one, an `action`. Act on each stale check:
+`detail`, an `owner` (`implementer` or `user`) and, for a stale one, an
+`action`. Act on each stale check by its `owner`:
 
-- **`branch`**: with the action `git merge --ff-only origin/<default>` (the branch
-  has nothing of its own and is behind), run it. With `stop and ask the user`
-  (the branch has commits of its own or uncommitted changes), stop and ask the
-  user how to proceed.
-- **`plugin`** or **`skill`**: stop, and tell the user the `detail` and the
-  `action`. Never pull the plugin's checkout yourself: it's the user's live
-  install.
-- **`devcontainer`**: run the action to rebuild it before any check runs in it.
+- **`implementer`**: run its `action` (a fast-forward, or a devcontainer
+  rebuild) before any check runs.
+- **`user`**: stop, and tell the user the `detail` and the `action`. Never pull
+  the plugin's checkout yourself: it's the user's live install.
 
 An `unverified` check doesn't stop the run: say so in one line, and name it in
 the PR body's validation notes.
@@ -57,6 +54,16 @@ conversation, for example while testing an unmerged change to these skills from
 the plugin's checkout. Quote their words in both reviewers' handoff (step 3.1),
 naming the checks, so the reviewers can go past them too, and record the
 override in the PR body's validation notes.
+
+**Devcontainer recheck.** Wherever this skill says to validate, start with
+this, after your last edit (the plugin README's "Freshness preflight" says why):
+
+```
+python3 "${CLAUDE_PLUGIN_ROOT}/scripts/freshness_preflight.py" --role implementer --skill implement-work-item --check devcontainer
+```
+
+If it's stale, run its `action`, then validate in the rebuilt container. Rebuild
+only while no reviewer's turn is running; if one is, wait for its verdict first.
 
 ## 1. Understand the work before touching code
 
@@ -136,10 +143,10 @@ notice into the turn, after which the app has refused `user_asked` starts.
    subagent, gives its skill file
    (`${CLAUDE_PLUGIN_ROOT}/skills/<name>/SKILL.md`) to read and follow, and
    gives the arguments the session `prompt` above would. Run the correctness
-   reviewer through its Round 1 first, then the cleanup reviewer, which isolates
-   itself with `EnterWorktree` and stops if that fails. Later rounds continue
-   each with `SendMessage`; a subagent's reply is its final message. Then go to
-   step 4.
+   reviewer through its Round 1 first, then the cleanup reviewer, which runs
+   `/simplify` itself in a worktree it adds outside the main checkout. Later
+   rounds continue each with `SendMessage`; a subagent's reply is its final
+   message. Then go to step 4.
 
 Then end your turn. The app continues you when a reviewer finishes or CI fails;
 don't poll. If the app stops continuing you (it holds notes after many in a row),
@@ -185,9 +192,19 @@ characters), handle what woke you, then check step 5's condition:
      every disposition, marked with the reviewer and thread id it answers (a
      joined thread's disposition reaches both), the fix commits, the old and new
      head SHAs, and each reviewer's thread ids.
-- **A reviewer reports `preflight`, `isolation` or `head moved`.** That finding
-  isn't the PR's. Tell the user what the reviewer reported and wait. Once they
-  say it's fixed:
+- **A reviewer reports `preflight` naming only `implementer`-owned checks.**
+  That finding isn't the PR's, and it's yours to fix without the user: no
+  `PushNotification`, no wait. Once no reviewer's turn is running, fix each:
+  - `devcontainer`: run its `action`;
+  - `branch` (local HEAD isn't the PR head): push the local commits the PR
+    head lacks, once you know why they're there.
+
+  Then message that reviewer to run its preflight again and redo Round 1. That
+  message isn't a round. If you can't explain a `branch` difference, or the same
+  check comes back stale after your fix, treat it as the next bullet does.
+- **A reviewer reports `isolation`, `head moved`, or `preflight` naming any
+  `user`-owned check.** That finding isn't the PR's. Tell the user what the
+  reviewer reported and wait. Once they say it's fixed:
   - for a stale `plugin` or `skill`, the reviewer's loaded skill refreshes only
     when its command runs again, so ask the user to rerun that command in the
     reviewer's session (or start a new reviewer);

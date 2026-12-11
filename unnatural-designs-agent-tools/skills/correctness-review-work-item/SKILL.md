@@ -22,14 +22,16 @@ python3 "${CLAUDE_PLUGIN_ROOT}/scripts/freshness_preflight.py" --role reviewer -
 ```
 
 It prints JSON with a `status` per check (`ok`, `stale` or `unverified`), a
-`detail` and, for a stale one, an `action`. Never move a branch or rebuild the
-devcontainer yourself: the implementer owns both.
+`detail`, an `owner` (`implementer` or `user`) and, for a stale one, an
+`action`. Never move a branch or rebuild the devcontainer yourself, whatever
+the owner: the implementer routes the fix.
 
 - **A `stale` check the work item quotes the user accepting by name:**
   continue, and name it in Round 1's final message.
 - **Any other `stale` check:** stop. Review nothing. End your turn with
   `VERDICT: 1 OPEN` and one finding, `preflight`, giving each stale check's
-  `detail` and `action`, so the implementer and the user see what to fix.
+  name, `owner`, `detail` and `action`, so the implementer and the user see
+  what to fix.
 - **`unverified` checks:** continue, and name them in Round 1's final message.
 
 ## Ground rules

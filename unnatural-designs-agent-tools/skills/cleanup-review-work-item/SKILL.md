@@ -1,6 +1,6 @@
 ---
 name: cleanup-review-work-item
-description: The cleanup reviewer for implement-work-item — run /simplify on the PR in an isolated, throwaway worktree, post its reuse, simplification, efficiency and altitude findings once the correctness reviewer's Round 1 is in (joining its threads where they cover the same concern), re-check every fix round, and reply to and resolve its own threads. Never applies a fix.
+description: The cleanup reviewer for implement-work-item — run /simplify on the PR in a throwaway worktree it adds outside the main checkout, post its reuse, simplification, efficiency and altitude findings once the correctness reviewer's Round 1 is in (joining its threads where they cover the same concern), re-check every fix round, and reply to and resolve its own threads. Never applies a fix.
 argument-hint: <pr-number> <work item link, or its text verbatim> [Claim check: <report>]
 disable-model-invocation: true
 ---
@@ -22,14 +22,15 @@ python3 "${CLAUDE_PLUGIN_ROOT}/scripts/freshness_preflight.py" --role reviewer -
 ```
 
 It prints JSON with a `status` per check (`ok`, `stale` or `unverified`), a
-`detail` and, for a stale one, an `action`. Never move a branch or rebuild the
-devcontainer yourself: the implementer owns both.
+`detail`, an `owner` (`implementer` or `user`) and, for a stale one, an
+`action`. Never move a branch or rebuild the devcontainer yourself, whatever
+the owner: the implementer routes the fix.
 
 - **A `stale` check the work item quotes the user accepting by name:**
   continue, and name it in Round 1's final message.
 - **Any other `stale` check:** stop. Review nothing. End your turn with
   `VERDICT: 1 OPEN` and one finding, `preflight`, giving each stale check's
-  `detail` and `action`.
+  name, `owner`, `detail` and `action`.
 - **`unverified` checks:** continue, and name them in Round 1's final message.
 
 ## Ground rules
@@ -40,9 +41,9 @@ devcontainer yourself: the implementer owns both.
   finding.
 - Read only for code: no edits, commits, branch switches or pushes in your
   checkout. `/simplify` always applies its fixes, so it runs only in the
-  isolated worktree Round 1 describes, and those changes are thrown away. Your
-  only writes are on the PR: review comments, thread replies and thread
-  resolutions. Never merge it or enable auto-merge.
+  throwaway worktree Round 1 adds and removes, and those changes are thrown
+  away. Your only other writes are on the PR: review comments, thread replies
+  and thread resolutions. Never merge it or enable auto-merge.
 - Report only by ending your turn, never by `SendMessage`, and address it to
   the implementer, never the user. The implementer reads your full final message
   and tells the user whatever needs them.
@@ -81,36 +82,61 @@ The implementer names each reviewer's thread ids in its messages.
 1. Read the PR's head and base: `gh pr view <pr-number> --json
    headRefOid,baseRefName`, then `git merge-base origin/<baseRefName> <head>`
    for the base SHA. Note your own checkout's path (`git rev-parse
-   --show-toplevel`).
-2. Start one subagent with the `Agent` tool: `general-purpose`,
-   `isolation: "worktree"`. Don't end your turn until its report arrives: it may
-   run in the background, and a turn you end early carries no verdict. Its
-   prompt holds the head SHA, the base SHA, your checkout's path and these steps:
-   1. **Check the isolation before anything else.** `git rev-parse
-      --show-toplevel` must be a path containing `/.claude/worktrees/agent-`
-      and must not be your checkout's path. If either fails (the worktree
-      wasn't created, or you're running in place), stop at once: touch no file,
+   --show-toplevel`), and record its state: `git rev-parse HEAD` and
+   `git status --porcelain`.
+2. Work out the worktree's path,
+   `$HOME/Work/worktrees/<repo>/agent-cleanup-<pr-number>`, where `<repo>` is
+   the base name of the first path `git worktree list` prints (the main
+   checkout): `~/.dotfiles` gives
+   `~/Work/worktrees/.dotfiles/agent-cleanup-<pr-number>`. Never put a worktree
+   inside the main checkout, so use neither the `Agent` tool's
+   `isolation: "worktree"` nor `EnterWorktree`: both put it there (the plugin
+   README's "Isolation" says why that's ruled out).
+3. Add the worktree. This is your one write outside the PR: it registers a
+   worktree in the shared repository, and step 6 removes it.
+   - If `git worktree list --porcelain` already lists the path, an interrupted
+     run left it: `git worktree remove --force <path>`. It held only a
+     thrown-away `/simplify` run.
+   - If the path exists but isn't listed, it isn't yours. Post nothing, and end
+     your turn with the `isolation` finding below, naming the path.
+   - `git worktree add --detach <path> <head>`. It's detached, so it makes no
+     branch. If it fails, end your turn with the `isolation` finding, quoting
+     the error.
+4. Start one subagent with the `Agent` tool: `general-purpose`, with no
+   `isolation`. Don't end your turn until its report arrives: it may run in the
+   background, and a turn you end early carries no verdict. Its prompt holds
+   the head SHA, the base SHA, the worktree's path, your checkout's path and
+   these steps:
+   1. **Work only in the worktree.** Nothing pins your working directory to it:
+      you start in the reviewer's checkout, which other sessions share, and a
+      `cd` may not carry over between your commands. So start every shell
+      command with `cd <worktree> &&`, and give every file tool an absolute
+      path under the worktree. That is all that keeps your edits out of the
+      shared checkout.
+   2. **Check the worktree before anything else.** All of these must hold:
+      `cd <worktree> && git rev-parse --show-toplevel` prints exactly the
+      worktree's path; that path is under `$HOME/Work/worktrees/<repo>/`; it
+      isn't the reviewer's checkout; and no other path `git worktree list`
+      prints is a parent of it. If any fails, stop at once: touch no file,
       don't run `/simplify`, and report `ISOLATION FAILED:` with what you saw.
-      Never continue in place.
-   2. Record the worktree's path and its branch (`git branch --show-current`).
-   3. `git checkout -q --detach <head>`.
-   4. Run `/simplify` (the `Skill` tool) with the target: the changes in
-      `git diff <base>...<head>`.
-   5. Report `/simplify`'s summary, then the full resulting diff (`git add -A`
-      then `git diff --cached <head>`), then the worktree path and branch.
-   6. Discard everything, so the worktree is unchanged and gets removed: `git
-      reset -q --hard`, `git clean -fdq`, then `git checkout -q <branch>`.
-   7. Never commit, push, comment or touch any other checkout.
-3. If its report says `ISOLATION FAILED`, or gives no worktree path under
-   `.claude/worktrees/agent-`, post nothing. Check that your own checkout is
-   still clean (`git status --porcelain`), and leave it as it is either way.
-   End your turn with `VERDICT: 1 OPEN` and one finding, `isolation`, quoting
-   what the subagent reported and, if your checkout isn't clean, its
-   `git status --porcelain` output.
-4. Leave nothing behind. If `git worktree list` still shows the subagent's path,
-   run `git worktree remove --force <path>`. If its branch still exists, run
-   `git branch -D <branch>`. Touch only that path and branch: other sessions'
-   `worktree-agent-*` entries aren't yours.
+      Never continue anywhere else.
+   3. Run `/simplify` (the `Skill` tool) with the target: the changes in
+      `git diff <base>...<head>`, in the worktree. Tell it to read and edit only
+      by absolute paths under the worktree.
+   4. Report `/simplify`'s summary, then the full resulting diff
+      (`cd <worktree> && git add -A && git diff --cached <head>`).
+   5. Never commit, push, comment or touch any other checkout. Leave the
+      worktree as it is: the reviewer removes it.
+5. Check that your own checkout is as step 1 recorded it: the same
+   `git rev-parse HEAD` and `git status --porcelain`. If it isn't, or the
+   report says `ISOLATION FAILED`, post nothing and leave your checkout as it
+   is. Do step 6, then end your turn with `VERDICT: 1 OPEN` and one finding,
+   `isolation`, quoting what the subagent reported and both states of your
+   checkout. A changed checkout most likely means `/simplify` edited it in
+   place.
+6. Leave nothing behind. If `git worktree list` still shows the worktree's path,
+   run `git worktree remove --force <path>`. Touch nothing else: other
+   sessions' worktrees and branches aren't yours.
 
 ### 2. Turn the diff into findings
 
@@ -177,11 +203,9 @@ a round: resolve those threads and end your turn with the verdict line.
 ## Running as a subagent
 
 When the implementer runs you as a subagent (no session tools, for example in
-the CLI), you can't start a nested isolated subagent. Do Round 1's step 1
-yourself instead: call `EnterWorktree` with `name: "agent-cleanup-<pr-number>"`
-(the name step 2.1's check looks for), then apply that isolation check to where
-you are. If `EnterWorktree` fails or the check fails, stop with the
-`isolation` finding and run nothing. Otherwise follow steps 2.2 to 2.6, then
-`ExitWorktree` with the worktree removed, and do step 1.4's leftover check from
-your original checkout. The implementer runs you after the correctness
-reviewer's Round 1, so post as soon as your findings are ready.
+the CLI), you can't start a nested subagent. Do Round 1's step 1 yourself
+instead: steps 1.1 to 1.3 as written, then step 1.4's steps 1 to 5 yourself,
+with your own checkout as the reviewer's checkout, then steps 1.5 and 1.6. If
+step 1.3 or the worktree check fails, stop with the `isolation` finding and
+run nothing. The implementer runs you after the correctness reviewer's Round 1,
+so post as soon as your findings are ready.
