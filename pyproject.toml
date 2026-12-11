@@ -14,7 +14,7 @@ dependencies = ["ansible-core==2.22.1"]
 lint = ["ansible-lint==26.11.1", "yamllint==1.38.0"]
 # docker + requests are the libs community.docker's modules import; molecule doesn't pull them.
 molecule = [
-  "molecule==26.11.1",
+  "molecule==26.12.0",
   "molecule-plugins[docker]==26.11.0",
   "docker==7.2.0",
   "requests==2.34.2",

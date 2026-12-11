@@ -16,11 +16,11 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - &setup-uv
-        uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           # Same uv as the devcontainer; see CLAUDE.md "Python 3.9 pin".
           # renovate: datasource=docker depName=ghcr.io/astral-sh/uv
-          version: '0.13.12'
+          version: '0.13.14'
           enable-cache: false
       # CI's ~/.venv-baseline: the frozen CLT Python; see CLAUDE.md "Python 3.9 pin".
       - run: |
@@ -38,10 +38,10 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - &setup-uv-tooling
-        uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           # renovate: datasource=docker depName=ghcr.io/astral-sh/uv
-          version: '0.13.12'
+          version: '0.13.14'
           enable-cache: false
           # A venv on .python-version's interpreter, on PATH for later steps; CLAUDE.md "Python 3.9 pin".
           activate-environment: true
