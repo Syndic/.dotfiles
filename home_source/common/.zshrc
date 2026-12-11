@@ -1,8 +1,9 @@
 # Colorized ls: BSD ls (macOS) takes -G, GNU ls (Linux) takes --color=auto.
+# -A lists dotfiles too, but not . and ..; both ls variants accept it.
 if [[ $OSTYPE == darwin* ]]; then
-  alias ls='ls -G'
+  alias ls='ls -AG'
 else
-  alias ls='ls --color=auto'
+  alias ls='ls -A --color=auto'
 fi
 
 export OMP_DEFAULT_USER=$(logname)
