@@ -1,6 +1,6 @@
 ---
 name: cleanup-review-work-item
-description: The cleanup reviewer for implement-work-item — run /simplify on the PR in a throwaway worktree it adds outside the main checkout, post its reuse, simplification, efficiency and altitude findings once the correctness reviewer's Round 1 is in (joining its threads where they cover the same concern), re-check every fix round, and reply to and resolve its own threads. Never applies a fix.
+description: The cleanup reviewer for implement-work-item — run /simplify on the PR in a sandboxed headless run, in a throwaway worktree it adds outside the main checkout, post its reuse, simplification, efficiency and altitude findings once the correctness reviewer's Round 1 is in (joining its threads where they cover the same concern), re-check every fix round, and reply to and resolve its own threads. Never applies a fix.
 argument-hint: <pr-number> <work item link, or its text verbatim> [Claim check: <report>]
 disable-model-invocation: true
 ---
@@ -89,9 +89,10 @@ The implementer names each reviewer's thread ids in its messages.
    the base name of the first path `git worktree list` prints (the main
    checkout): `~/.dotfiles` gives
    `~/Work/worktrees/.dotfiles/agent-cleanup-<pr-number>`. Never put a worktree
-   inside the main checkout, so use neither the `Agent` tool's
-   `isolation: "worktree"` nor `EnterWorktree`: both put it there (the plugin
-   README's "Isolation" says why that's ruled out).
+   inside the main checkout, so don't use the `Agent` tool's
+   `isolation: "worktree"`, which puts it there. Don't use `EnterWorktree`
+   either: entering an outside worktree stops for the user's approval. The
+   plugin README's "Isolation" says why both are ruled out.
 3. Add the worktree. This is your one write outside the PR: it registers a
    worktree in the shared repository, and step 6 removes it.
    - If `git worktree list --porcelain` already lists the path, an interrupted
@@ -102,38 +103,25 @@ The implementer names each reviewer's thread ids in its messages.
    - `git worktree add --detach <path> <head>`. It's detached, so it makes no
      branch. If it fails, end your turn with the `isolation` finding, quoting
      the error.
-4. Start one subagent with the `Agent` tool: `general-purpose`, with no
-   `isolation`. Don't end your turn until its report arrives: it may run in the
-   background, and a turn you end early carries no verdict. Its prompt holds
-   the head SHA, the base SHA, the worktree's path, your checkout's path and
-   these steps:
-   1. **Work only in the worktree.** Nothing pins your working directory to it:
-      you start in the reviewer's checkout, which other sessions share, and a
-      `cd` may not carry over between your commands. So start every shell
-      command with `cd <worktree> &&`, and give every file tool an absolute
-      path under the worktree. That is all that keeps your edits out of the
-      shared checkout.
-   2. **Check the worktree before anything else.** All of these must hold:
-      `cd <worktree> && git rev-parse --show-toplevel` prints exactly the
-      worktree's path; that path is under `$HOME/Work/worktrees/<repo>/`; it
-      isn't the reviewer's checkout; and no other path `git worktree list`
-      prints is a parent of it. If any fails, stop at once: touch no file,
-      don't run `/simplify`, and report `ISOLATION FAILED:` with what you saw.
-      Never continue anywhere else.
-   3. Run `/simplify` (the `Skill` tool) with the target: the changes in
-      `git diff <base>...<head>`, in the worktree. Tell it to read and edit only
-      by absolute paths under the worktree.
-   4. Report `/simplify`'s summary, then the full resulting diff
-      (`cd <worktree> && git add -A && git diff --cached <head>`).
-   5. Never commit, push, comment or touch any other checkout. Leave the
-      worktree as it is: the reviewer removes it.
+4. Run `/simplify` as a headless Claude Code run that starts in the worktree,
+   under Claude Code's sandbox. It can write only inside the worktree. Run this
+   one Bash command as written, filling in `<worktree>`, `<base>` and `<head>`,
+   in the background where you can. Don't end your turn until it exits: a turn
+   you end early carries no verdict.
+
+   ```
+   cd <worktree> && settings=$(printf '{"sandbox":{"enabled":true,"failIfUnavailable":true,"autoAllowBashIfSandboxed":true,"allowUnsandboxedCommands":false,"filesystem":{"denyWrite":["%s"]}}}' "$(git rev-parse --git-common-dir)") && env -i HOME="$HOME" USER="$USER" LOGNAME="$USER" PATH="$PATH" TERM=dumb LANG="${LANG:-en_US.UTF-8}" TMPDIR="$TMPDIR" claude -p --settings "$settings" --permission-mode acceptEdits --permission-prompts none --output-format text "/simplify the changes in git diff <base>...<head>, in this working directory. Don't commit." < /dev/null
+   ```
+
+   Its output is `/simplify`'s summary. If the command exits non-zero, that's
+   an isolation failure (step 5). Otherwise take the resulting diff yourself:
+   `git -C <worktree> add -A && git -C <worktree> diff --cached <head>`. The
+   sandboxed run can't write the worktree's index, so it can't stage.
 5. Check that your own checkout is as step 1 recorded it: the same
-   `git rev-parse HEAD` and `git status --porcelain`. If it isn't, or the
-   report says `ISOLATION FAILED`, post nothing and leave your checkout as it
-   is. Do step 6, then end your turn with `VERDICT: 1 OPEN` and one finding,
-   `isolation`, quoting what the subagent reported and both states of your
-   checkout. A changed checkout most likely means `/simplify` edited it in
-   place.
+   `git rev-parse HEAD` and `git status --porcelain`. If it isn't, or step 4's
+   command failed, post nothing and leave your checkout as it is. Do step 6,
+   then end your turn with `VERDICT: 1 OPEN` and one finding, `isolation`,
+   quoting step 4's output and both states of your checkout.
 6. Leave nothing behind. If `git worktree list` still shows the worktree's path,
    run `git worktree remove --force <path>`. Touch nothing else: other
    sessions' worktrees and branches aren't yours.
@@ -203,9 +191,8 @@ a round: resolve those threads and end your turn with the verdict line.
 ## Running as a subagent
 
 When the implementer runs you as a subagent (no session tools, for example in
-the CLI), you can't start a nested subagent. Do Round 1's step 1 yourself
-instead: steps 1.1 to 1.3 as written, then step 1.4's steps 1 to 5 yourself,
-with your own checkout as the reviewer's checkout, then steps 1.5 and 1.6. If
-step 1.3 or the worktree check fails, stop with the `isolation` finding and
-run nothing. The implementer runs you after the correctness reviewer's Round 1,
-so post as soon as your findings are ready.
+the CLI), do Round 1's step 1 as written: its `/simplify` run is one Bash
+command, not a nested subagent. If your Bash tool can't run it in the
+background, run it in the foreground with the longest timeout it allows. The
+implementer runs you after the correctness reviewer's Round 1, so post as soon
+as your findings are ready.
