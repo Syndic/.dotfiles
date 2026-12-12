@@ -1,0 +1,20 @@
+# Editor defaults that agree with the pre-commit hooks and formatters; see
+# CLAUDE.md "Lint". Files another program writes keep whatever that program
+# writes: the hooks skip them, and nobody should be hand-editing them.
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+trim_trailing_whitespace = true
+indent_style = space
+indent_size = 2
+
+# Python (Ruff's default indent), including the suffix-less Python scripts.
+[{*.py,tests/run,tests/bash/helpers/no_tty}]
+indent_size = 4
+
+# git writes its config with tabs.
+[.gitconfig]
+indent_style = tab

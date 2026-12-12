@@ -317,7 +317,7 @@ nothing is built) and `uv.lock` pins every package, indirect ones included.
   lock instead of rewriting it. `post-create.sh` and the `python-tooling` job
   take every group (see "Two pytest runs"); `lint` and `molecule` narrow with
   `--no-default-groups --group <name>`. `uv lock --check` also runs as a
-  pre-commit hook and in the `lint` job.
+  pre-commit hook, so the `lint` job runs it too.
 - **Baseline:** `~/.venv-baseline` installs from the pinned
   `test-requirements.txt`. It isn't the project (its `uv venv` passes
   `--no-project`), and 3.9 can't meet `requires-python`.
@@ -597,8 +597,54 @@ Homebrew…" lines arrive at the very end of the captured log.
 
 ## Lint
 
-`yamllint` and `ansible-lint` gate every PR via the `lint` job in
-`tests.yml` and run locally as pre-commit hooks. Configs:
+`.pre-commit-config.yaml` is the one definition of the formatting and lint
+checks. Every hook runs locally on commit, and the `lint` job in `tests.yml`
+runs them all with `pre-commit run --all-files --show-diff-on-failure`.
+`lint` is a required check in the branch ruleset, so keep the job's name.
+`./tests/run lint` runs the same command with `CI=true`, so a local run
+reproduces the gate.
+
+**Two kinds of hook:**
+
+- **Fixers** (today `pre-commit-hooks`' `trailing-whitespace`,
+  `end-of-file-fixer`, and `mixed-line-ending` to LF) run the same command
+  everywhere. pre-commit fails any hook that modifies files: locally the commit
+  stops until the fixed files are re-staged, and in CI the job fails and prints
+  the diff.
+- **Checks that can't fix files** run through `tools/warn_unless_ci.py`, which
+  passes the tool's output through and exits 0 unless `CI` is set and
+  non-empty, in which case it returns the tool's exit code. A tool that can't
+  start fails either way. So unfinished work can still be committed locally,
+  to switch branches, and CI still blocks it. Each wrapped hook sets
+  `verbose: true`, because pre-commit hides a passing hook's output and the
+  warning would never show.
+
+`test_precommit_fixers_and_checks_split_as_the_model_says` keeps every hook in
+one of the two. A new fixer joins `_FIXER_HOOKS` in that test; anything else
+goes through the wrapper.
+
+**Files another program writes.** A few tracked files are written by a program
+rather than by hand (lock files, app exports, vendored completions, and config
+files under `home_source/` that their app rewrites through the symlink), so a
+formatter would fight that program. They're one list, the
+`&written-by-another-program` anchor on the first fixer in
+`.pre-commit-config.yaml`, one path per line. Every formatter and whitespace
+hook excludes exactly that list. A guard that validates one of them still
+runs on it (the lock-consistency hook on the lock). Every other tracked file,
+`home_source/` included, goes through every tool that understands its type. A
+tool-specific ignore file that has to repeat the list (today `.yamllint`'s
+`ignore`, which yamllint applies even to files pre-commit passes it, so its hook
+has no `exclude`) gets a test checking it against the list. `test_files_another_program_writes_each_name_a_tracked_file`
+and `test_whitespace_hooks_skip_exactly_the_files_another_program_writes`
+guard the list.
+
+**Line length** is 100 columns for every file type. Today only yamllint
+enforces a limit, at 120 (below). `.editorconfig` carries the encoding, line
+endings, final newline, trailing whitespace and per-type indentation for
+editors. `.git-blame-ignore-revs` lists formatting-only commits, under the
+policy at its top.
+
+Configs:
 
 - `ansible.cfg` (repo root) — sets `inventory`, `roles_path`, and
   YAML-formatted task output (`stdout_callback = default` with
@@ -629,8 +675,8 @@ Homebrew…" lines arrive at the very end of the captured log.
   (`max-spaces-inside: 1`) so Jinja `{{ var }}` isn't flagged, and the
   `comments` rules (`min-spaces-from-content: 1`, `comments-indentation:
   disable`) to match ansible-lint's embedded yamllint — diverging there
-  would permanently disable ansible-lint's `--fix` mode. `home_source/` is
-  ignored (user dotfile content, not Ansible YAML).
+  would permanently disable ansible-lint's `--fix` mode. Its `ignore` names
+  the YAML files another program writes (above), not `home_source/` as a whole.
 - `.ansible-lint` — set to the strictest **`production`** profile. The repo
   passed it clean on first run, so we lock in the highest bar rather than
   leave headroom for regressions. If a future change genuinely can't meet a
@@ -640,20 +686,20 @@ Homebrew…" lines arrive at the very end of the captured log.
   `home_source/`, `tests/`, `.github/`, and molecule scratch dirs are
   excluded.
 
-Run locally via `./tests/run lint` (devcontainer; both tools live in the
+Run locally via `./tests/run lint` (devcontainer; every tool lives in the
 `~/.venv-tooling` uv venv `post-create.sh` builds, alongside ansible-core and
 the requirements-file collections — see "Galaxy collections come from
-requirements files, not a bundle"). The yamllint and ansible-lint
-pre-commit hooks are `repo: local` / `language: system`, running those same
-venv binaries — so `pyproject.toml`'s `lint` group (plus the ansible-core pin
-in its default set, which every `uv sync` installs) is the one pin for local
-and CI lint. Don't switch them back to upstream
+requirements files, not a bundle"). Every pre-commit hook is `repo: local` /
+`language: system`, running those same venv binaries — so `pyproject.toml`'s
+`lint` and `pre-commit` groups (plus the ansible-core pin in its default set,
+which every `uv sync` installs) are the one pin for local and CI lint. The
+`lint` job syncs exactly those two groups. Don't switch them back to upstream
 `repo:` + `rev:` hooks: each builds its own env with an unpinned
 ansible-core, and Renovate's `pre-commit` manager is off by default, so the
-`rev:` never moves. `test_precommit_lint_hooks_run_the_pinned_venv_tools`
+`rev:` never moves. `test_precommit_hooks_run_the_pinned_venv_tools`
 guards it. The cost: the hooks need that venv on PATH, so commit from inside
-the devcontainer (`devcontainer exec … git commit`); a host commit touching
-YAML fails `Executable \`yamllint\` not found`.
+the devcontainer (`devcontainer exec … git commit`); on the host, a fixer
+fails `Executable not found` and a wrapped check fails `can't run`.
 
 Adding a new YAML file or role: it'll get linted automatically. If a
 rule flags something genuinely wrong with the *rule* (not the code),
@@ -675,7 +721,7 @@ molecule, ansible-lint, and yamllint, from `pyproject.toml` + `uv.lock`).
 ./tests/run fast                     # python + bash + lint (skip molecule — no docker)
 ./tests/run python                   # both pytest runs, in parallel
 ./tests/run bash                     # bats only
-./tests/run lint                     # yamllint + ansible-lint
+./tests/run lint                     # every pre-commit hook, in CI mode
 ./tests/run molecule                 # every molecule scenario, in parallel (needs docker)
 ./tests/run molecule <role>          # one role's scenarios, in parallel (used by the CI matrix)
 ```
@@ -811,12 +857,13 @@ installed a current Python. So pytest runs twice, split by directory:
   `tests/python/baseline/conftest.py` fails the run on any other interpreter,
   so the baseline tests can't pass on the tooling Python by mistake.
 - **Tooling run** — `tests/python/tooling/`: `tests/run`, CI/Renovate/config
-  layout, role-file shape checks, role `library/` modules, and
-  `.devcontainer/regenerate_devcontainer_lock.py`. Role modules run under
-  Ansible's interpreter (on a host, the Python of Homebrew's `ansible`, as
-  `group_vars/all.yml` sets it), never `/usr/bin/python3`; the lock script runs
-  only on a CI runner's `python3` and in the devcontainer's pre-commit hook. So
-  the 3.9 pin covers neither. Plus `unnatural-designs-agent-tools/tests/`
+  layout, role-file shape checks, role `library/` modules,
+  `.devcontainer/regenerate_devcontainer_lock.py`, and `tools/warn_unless_ci.py`.
+  Role modules run under Ansible's interpreter (on a host, the Python of
+  Homebrew's `ansible`, as `group_vars/all.yml` sets it), never
+  `/usr/bin/python3`; the lock script and the wrapper run only on a CI runner's
+  `python3` and in the devcontainer's pre-commit hooks. So the 3.9 pin covers
+  none of them. Plus `unnatural-designs-agent-tools/tests/`
   (kept in the plugin's folder so it extracts unchanged). The plugin's scripts
   run on a bootstrapped host, whose `python3` is Homebrew's (a dependency of
   the `ansible` phase 2 installs, ahead of `/usr/bin` once `.zprofile` runs

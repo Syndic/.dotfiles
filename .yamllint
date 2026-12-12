@@ -6,8 +6,13 @@
 
 extends: default
 
+# The gh files are on the list of files another program writes (the anchor in
+# .pre-commit-config.yaml). yamllint skips what this names even when a file is
+# passed to it, so this covers pre-commit's runs and an editor's alike. A test
+# keeps the two in step.
 ignore: |
-  home_source/
+  home_source/common/.config/gh/config.yml
+  home_source/common/.config/gh/hosts.yml
   .git/
   .ansible/
   roles/*/molecule/*/.cache/

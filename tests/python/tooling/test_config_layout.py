@@ -773,34 +773,21 @@ def test_renovate_carves_pre_1_0_minors_out_of_the_batch() -> None:
         assert not regex.search(version), f"{pattern} wrongly matches {version}"
 
 
-def _precommit_hooks() -> dict:
-    """{hook id: (repo, hook body)} by plain parse."""
-    text = (REPO_ROOT / ".pre-commit-config.yaml").read_text()
-    hooks = {}
-    for repo_block in re.split(r"^  - repo: ", text, flags=re.MULTILINE)[1:]:
-        repo = repo_block.splitlines()[0].strip()
-        for hook in re.split(r"^      - id: ", repo_block, flags=re.MULTILINE)[1:]:
-            hooks[hook.splitlines()[0].strip()] = (repo, hook)
-    return hooks
-
-
-def test_precommit_lint_hooks_run_the_pinned_venv_tools() -> None:
+def test_precommit_hooks_run_the_pinned_venv_tools() -> None:
     """A remote `repo:` + `rev:` hook builds its own env, pinned apart from
-    pyproject.toml's lint group (and with ansible-core unpinned), so local and CI
-    lint drift. Every tool the lint group pins must run as a local
-    `language: system` hook instead. See CLAUDE.md "Lint"."""
+    pyproject.toml's groups (and with ansible-core unpinned), so local and CI
+    lint drift. Every hook must run as a local `language: system` hook instead,
+    and every tool the lint group pins must have one. See CLAUDE.md "Lint"."""
     lint_group = _pyproject()["dependency-groups"]["lint"]
     tools = [re.match(r"[\w.-]+", spec).group(0) for spec in lint_group]
     assert tools, "no pins parsed from pyproject.toml's lint group"
 
-    hooks = _precommit_hooks()
+    hooks = _precommit_hook_configs()
     for tool in tools:
         assert tool in hooks, f"no pre-commit hook for {tool}"
-        repo, body = hooks[tool]
-        assert repo == "local", f"{tool} hook comes from {repo}, not the venv"
-        assert re.search(r"^\s+language: system$", body, re.MULTILINE), (
-            f"{tool} hook must be `language: system`"
-        )
+    for hook_id, hook in hooks.items():
+        assert hook["repo"] == "local", f"{hook_id} hook comes from {hook['repo']}, not the venv"
+        assert hook["language"] == "system", f"{hook_id} hook must be `language: system`"
 
 
 _CATCH_ALL_RULE = {"matchUpdateTypes": ["minor", "patch"], "groupName": _CATCH_ALL_GROUP}
@@ -1186,10 +1173,123 @@ def test_devcontainer_points_uv_and_path_at_the_same_tooling_venv() -> None:
 
 def test_precommit_checks_uv_lock() -> None:
     """uv.lock must match pyproject.toml before a commit lands. See CLAUDE.md "Lint"."""
-    repo, body = _precommit_hooks()["uv-lock-check"]
-    assert repo == "local"
-    assert re.search(r"^\s+entry: uv lock --check$", body, re.MULTILINE)
-    assert re.search(r"^\s+files: .*pyproject.*uv", body, re.MULTILINE)
+    hook = _precommit_hook_configs()["uv-lock-check"]
+    assert hook["repo"] == "local"
+    assert hook["entry"] == "python3 tools/warn_unless_ci.py uv lock --check"
+    assert re.search(r"pyproject.*uv", hook["files"])
+
+
+# The whitespace fixers, from pre-commit-hooks. Every other hook is a check that
+# can't fix files. See CLAUDE.md "Lint".
+_FIXER_HOOKS = {"trailing-whitespace", "end-of-file-fixer", "mixed-line-ending"}
+_WARN_UNLESS_CI = "python3 tools/warn_unless_ci.py "
+
+
+def _precommit_hook_configs() -> dict[str, dict]:
+    """{hook id: the hook's mapping, plus its repo under "repo"}, anchors resolved."""
+    config = yaml.safe_load((REPO_ROOT / ".pre-commit-config.yaml").read_text())
+    return {
+        hook["id"]: {**hook, "repo": repo["repo"]}
+        for repo in config["repos"]
+        for hook in repo["hooks"]
+    }
+
+
+def _written_by_another_program() -> tuple[str, list[str]]:
+    """The list's one home: the `exclude` anchor on the first fixer hook, a verbose
+    regex with one path per line. Returns (the regex, its per-path entries)."""
+    regex = _precommit_hook_configs()["trailing-whitespace"]["exclude"]
+    lines = regex.strip().splitlines()
+    assert lines[0].strip() == "(?x)^(" and lines[-1].strip() == ")$", regex
+    return regex, [line.strip().removesuffix("|").strip() for line in lines[1:-1]]
+
+
+def test_precommit_fixers_and_checks_split_as_the_model_says() -> None:
+    """Fixers run their tool directly, so a fix stops the commit and fails CI.
+    Every other hook goes through the wrapper, which warns locally and fails CI,
+    and is verbose so pre-commit shows the warning on a passing hook."""
+    hooks = _precommit_hook_configs()
+    assert _FIXER_HOOKS <= hooks.keys()
+    for hook_id, hook in hooks.items():
+        if hook_id in _FIXER_HOOKS:
+            assert not hook["entry"].startswith(_WARN_UNLESS_CI), f"fixer {hook_id} must not be wrapped"
+        else:
+            assert hook["entry"].startswith(_WARN_UNLESS_CI), f"check {hook_id} must run through the wrapper"
+            assert hook.get("verbose") is True, f"wrapped check {hook_id} needs verbose: true"
+
+
+def test_mixed_line_ending_fixes_to_lf() -> None:
+    assert _precommit_hook_configs()["mixed-line-ending"]["args"] == ["--fix=lf"]
+
+
+def test_files_another_program_writes_each_name_a_tracked_file() -> None:
+    """No stale entries: each line of the list matches exactly one tracked file."""
+    _, entries = _written_by_another_program()
+    assert entries
+    tracked = _tracked_files()
+    for entry in entries:
+        matches = [f for f in tracked if re.fullmatch(entry, f)]
+        assert len(matches) == 1, f"{entry!r} matches {matches}, not exactly one tracked file"
+
+
+def test_whitespace_hooks_skip_exactly_the_files_another_program_writes() -> None:
+    regex, entries = _written_by_another_program()
+    hooks = _precommit_hook_configs()
+    for hook_id in _FIXER_HOOKS:
+        assert hooks[hook_id].get("exclude") == regex, f"{hook_id} must exclude the shared list (the YAML alias)"
+    tracked = _tracked_files()
+    listed = {f for f in tracked if any(re.fullmatch(e, f) for e in entries)}
+    skipped = {f for f in tracked if re.search(regex, f)}
+    assert skipped == listed, f"the fixers skip {skipped ^ listed} beyond or short of the list"
+
+
+def test_yamllint_ignores_the_yaml_another_program_writes_and_no_other_tracked_file() -> None:
+    """.yamllint repeats the list's YAML files, and is yamllint's only skip, in
+    pre-commit or an editor. Asked of yamllint itself, so a directory or glob in
+    `ignore` that reaches any other tracked YAML file fails here."""
+    from yamllint.config import YamlLintConfig
+
+    config = YamlLintConfig(file=str(REPO_ROOT / ".yamllint"))
+    _, entries = _written_by_another_program()
+    tracked = _tracked_files()
+    yaml_files = [f for f in tracked if config.is_yaml_file(f)]
+    assert yaml_files
+    listed = {f for f in yaml_files if any(re.fullmatch(e, f) for e in entries)}
+    ignored = {f for f in yaml_files if config.is_file_ignored(f)}
+    assert ignored == listed, f"yamllint skips {ignored - listed} off the list and checks {listed - ignored} on it"
+    # A new YAML file in any tracked directory must be checked, so a directory or
+    # glob in `ignore` fails even where today's files all happen to be listed.
+    probes = {str(PurePosixPath(f).parent / "yamllint-probe.yml") for f in tracked}
+    skipped = sorted(p for p in probes if config.is_file_ignored(p))
+    assert not skipped, f".yamllint's ignore reaches past the listed files: {skipped}"
+    assert "exclude" not in _precommit_hook_configs()["yamllint"], ".yamllint's ignore is yamllint's one skip"
+
+
+def _ci_job_runs(job: str) -> list[str]:
+    workflow = yaml.safe_load((REPO_ROOT / ".github" / "workflows" / "tests.yml").read_text())
+    return [step["run"] for step in workflow["jobs"][job]["steps"] if "run" in step]
+
+
+def test_ci_lint_job_and_tests_run_lint_run_the_same_precommit_command() -> None:
+    """The `lint` job (a required check, so the name stays) runs every hook, and
+    ./tests/run lint reproduces it, CI mode included. See CLAUDE.md "Lint"."""
+    from tests_run import LINT_SUITE
+
+    runs = _ci_job_runs("lint")
+    assert runs[-1] == "pre-commit run --all-files --show-diff-on-failure"
+    # CI=true, or the checks that can't fix files only warn.
+    assert LINT_SUITE.argv == ["env", "CI=true", *shlex.split(runs[-1])]
+
+
+def test_ci_lint_job_installs_every_group_the_hooks_need() -> None:
+    """The hooks call the lint group's tools and the pre-commit group's fixers;
+    the job installs them from the same lock the devcontainer uses."""
+    syncs = [shlex.split(run) for run in _ci_job_runs("lint") if run.startswith("uv sync")]
+    assert len(syncs) == 1
+    sync = syncs[0]
+    assert "--locked" in sync
+    groups = {sync[i + 1] for i, word in enumerate(sync) if word == "--group"}
+    assert {"lint", "pre-commit"} <= groups
 
 
 # config:recommended's ignorePaths (via :ignoreModulesAndTests), which apply while
