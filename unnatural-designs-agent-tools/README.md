@@ -70,14 +70,20 @@ and both reviewers' verdicts coming back; Round 1 is the reviewers' first pass.
     repository's git common directory also stops it creating branches, refs or commits in the
     shared repository. `allowUnsandboxedCommands: false` removes the escape hatch, and
     `failIfUnavailable` makes a missing sandbox a failed run rather than an unsandboxed one.
+  - **Settings.** `--setting-sources ""` loads no user, project or local settings, so neither
+    the user's settings nor a `.claude/settings.json` in the reviewed repo can widen where the
+    run writes (an `additionalDirectories` entry, say). The run's settings come only from
+    `--settings`.
   - **Subagents** it starts inherit all of this.
 
   The sandbox guards against accidental edits, which is the risk here; Claude Code doesn't
   offer it as a security boundary. On Linux it needs bubblewrap. `env -i` keeps the run from
   inheriting the reviewer session's environment. The run can't write the worktree's index, so
-  the reviewer stages and diffs the result itself. As a backstop, it compares its own
-  checkout's state before and after the run, then removes the worktree. Because the run is one
-  Bash command, the subagent path does the same. The worktree path is fixed
+  the reviewer stages and diffs the result itself. As a backstop, the reviewer compares its own
+  checkout's state, the refs that contain the PR head, and the worktree's `HEAD` before and
+  after the run, then removes the worktree. It checks only refs containing the PR head because
+  other sessions move the shared repository's refs all the time, and a full comparison would
+  report their work as a breach. The worktree path is fixed
   per PR, so a rerun after an interrupted one finds the leftover and removes it before adding
   the worktree again; `/dev-cleanup` wouldn't offer it (see "dev-cleanup design" below).
 - **Shared threads.** A reviewer whose finding covers the same concern as the other's thread

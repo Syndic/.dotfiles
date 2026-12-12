@@ -81,18 +81,17 @@ The implementer names each reviewer's thread ids in its messages.
 
 1. Read the PR's head and base: `gh pr view <pr-number> --json
    headRefOid,baseRefName`, then `git merge-base origin/<baseRefName> <head>`
-   for the base SHA. Note your own checkout's path (`git rev-parse
-   --show-toplevel`), and record its state: `git rev-parse HEAD` and
-   `git status --porcelain`.
+   for the base SHA. Record your own checkout's state, `git rev-parse HEAD`
+   and `git status --porcelain`, and the refs that contain the PR head,
+   `git for-each-ref --contains <head> --format='%(refname)'`.
 2. Work out the worktree's path,
    `$HOME/Work/worktrees/<repo>/agent-cleanup-<pr-number>`, where `<repo>` is
    the base name of the first path `git worktree list` prints (the main
    checkout): `~/.dotfiles` gives
    `~/Work/worktrees/.dotfiles/agent-cleanup-<pr-number>`. Never put a worktree
-   inside the main checkout, so don't use the `Agent` tool's
-   `isolation: "worktree"`, which puts it there. Don't use `EnterWorktree`
-   either: entering an outside worktree stops for the user's approval. The
-   plugin README's "Isolation" says why both are ruled out.
+   inside the main checkout, and use neither the `Agent` tool's
+   `isolation: "worktree"` nor `EnterWorktree` (the plugin README's
+   "Isolation" says why).
 3. Add the worktree. This is your one write outside the PR: it registers a
    worktree in the shared repository, and step 6 removes it.
    - If `git worktree list --porcelain` already lists the path, an interrupted
@@ -105,23 +104,35 @@ The implementer names each reviewer's thread ids in its messages.
      the error.
 4. Run `/simplify` as a headless Claude Code run that starts in the worktree,
    under Claude Code's sandbox. It can write only inside the worktree. Run this
-   one Bash command as written, filling in `<worktree>`, `<base>` and `<head>`,
-   in the background where you can. Don't end your turn until it exits: a turn
-   you end early carries no verdict.
+   one Bash command as written, filling in `<worktree>`, `<base>` and `<head>`.
+   Run it in the background where you can, otherwise in the foreground with
+   the longest timeout your Bash tool allows. Don't end your turn until it
+   exits: a turn you end early carries no verdict.
 
    ```
-   cd <worktree> && settings=$(printf '{"sandbox":{"enabled":true,"failIfUnavailable":true,"autoAllowBashIfSandboxed":true,"allowUnsandboxedCommands":false,"filesystem":{"denyWrite":["%s"]}}}' "$(git rev-parse --git-common-dir)") && env -i HOME="$HOME" USER="$USER" LOGNAME="$USER" PATH="$PATH" TERM=dumb LANG="${LANG:-en_US.UTF-8}" TMPDIR="$TMPDIR" claude -p --settings "$settings" --permission-mode acceptEdits --permission-prompts none --output-format text "/simplify the changes in git diff <base>...<head>, in this working directory. Don't commit." < /dev/null
+   cd <worktree> && settings=$(printf '{"sandbox":{"enabled":true,"failIfUnavailable":true,"autoAllowBashIfSandboxed":true,"allowUnsandboxedCommands":false,"filesystem":{"denyWrite":["%s"]}}}' "$(git rev-parse --git-common-dir)") && env -i HOME="$HOME" USER="$USER" LOGNAME="$USER" PATH="$PATH" TERM=dumb LANG="${LANG:-en_US.UTF-8}" TMPDIR="$TMPDIR" claude -p --setting-sources "" --settings "$settings" --permission-mode acceptEdits --permission-prompts none --output-format text "/simplify the changes in git diff <base>...<head>, in this working directory. Don't commit." < /dev/null
    ```
 
-   Its output is `/simplify`'s summary. If the command exits non-zero, that's
-   an isolation failure (step 5). Otherwise take the resulting diff yourself:
-   `git -C <worktree> add -A && git -C <worktree> diff --cached <head>`. The
-   sandboxed run can't write the worktree's index, so it can't stage.
-5. Check that your own checkout is as step 1 recorded it: the same
-   `git rev-parse HEAD` and `git status --porcelain`. If it isn't, or step 4's
-   command failed, post nothing and leave your checkout as it is. Do step 6,
-   then end your turn with `VERDICT: 1 OPEN` and one finding, `isolation`,
-   quoting step 4's output and both states of your checkout.
+   Its output is `/simplify`'s summary. Then:
+   - **It exited zero:** take the resulting diff yourself:
+     `git -C <worktree> add -A && git -C <worktree> diff --cached <head>`. The
+     sandboxed run can't write the worktree's index, so it can't stage.
+   - **It exited non-zero:** the run failed. If its output says the sandbox
+     couldn't start, that's an `isolation` failure; otherwise (a usage limit,
+     an auth or API error) it's `simplify run failed`.
+   - **Your Bash tool timed out:** the run may still be going. Stop it with
+     `pkill -f '[c]laude -p .*<base>\.\.\.<head>'` (its prompt names that
+     range; the brackets keep the pattern from matching your own shell), then
+     check with `pgrep -f` and the same pattern that it has exited. It's
+     `simplify run failed`, timed out.
+5. Check that nothing outside the worktree changed: your checkout has the same
+   `git rev-parse HEAD` and `git status --porcelain` as step 1 recorded, the
+   same refs contain `<head>`, and `git -C <worktree> rev-parse HEAD` is still
+   `<head>`. If anything differs, or step 4's run failed, post nothing and leave
+   your checkout as it is. Do step 6, then end your turn with `VERDICT: 1 OPEN`
+   and one finding, quoting step 4's output and what differed: `isolation` if
+   anything differs or the sandbox couldn't start, otherwise
+   `simplify run failed`.
 6. Leave nothing behind. If `git worktree list` still shows the worktree's path,
    run `git worktree remove --force <path>`. Touch nothing else: other
    sessions' worktrees and branches aren't yours.
@@ -191,8 +202,5 @@ a round: resolve those threads and end your turn with the verdict line.
 ## Running as a subagent
 
 When the implementer runs you as a subagent (no session tools, for example in
-the CLI), do Round 1's step 1 as written: its `/simplify` run is one Bash
-command, not a nested subagent. If your Bash tool can't run it in the
-background, run it in the foreground with the longest timeout it allows. The
-implementer runs you after the correctness reviewer's Round 1, so post as soon
+the CLI), it runs you after the correctness reviewer's Round 1, so post as soon
 as your findings are ready.
