@@ -55,18 +55,35 @@ and both reviewers' verdicts coming back; Round 1 is the reviewers' first pass.
 - **Isolation.** `/simplify` always applies its fixes, so it runs in a throwaway worktree.
   The cleanup reviewer adds it itself, with `git worktree add --detach` at the PR head, at
   `~/Work/worktrees/<repo>/agent-cleanup-<pr>`, where `<repo>` is the main checkout's base
-  name. Claude Code's own isolation (the `Agent` tool's `isolation: "worktree"`, and
-  `EnterWorktree`) puts worktrees under the main checkout's `.claude/worktrees`, which is
-  ruled out: repo-wide tools would see such a worktree as part of the main checkout's state.
-  That directory is kept locked (`root`, mode `000`) to enforce it. A subagent started with no
-  `isolation` runs `/simplify` there and reports the diff. Nothing pins that subagent's
-  working directory: it starts in the reviewer's checkout, which the implementer and the
-  correctness reviewer share. What keeps `/simplify` out of it is the subagent running every
-  command with `cd <worktree> &&` and every file tool on an absolute path under the worktree.
-  It checks first that the worktree is the one the reviewer added, and stops without running
-  `/simplify` if not. The reviewer records its checkout's state before the run and compares
-  it afterwards, so a stray edit is caught and reported, though not prevented. It then removes
-  the worktree. The path is fixed
+  name. Claude Code's own worktree isolation (the `Agent` tool's `isolation: "worktree"`, and
+  `EnterWorktree` creating a worktree) puts worktrees under the main checkout's
+  `.claude/worktrees`, which is ruled out: repo-wide tools would see such a worktree as part of
+  the main checkout's state. That directory is kept locked (`root`, mode `000`) to enforce it.
+  `EnterWorktree` can also enter an outside worktree, but it asks the user to approve every such
+  entry, and no permission rule can pre-approve it.
+
+  `/simplify` runs as a headless `claude -p` started in the worktree, under Claude Code's
+  sandbox, so its writes are confined to the worktree:
+  - **File tools.** Without a permission prompt they can't write outside the working
+    directory, and `--permission-prompts none` denies every prompt.
+  - **Bash.** The sandbox blocks writes outside the working directory. `denyWrite` on the
+    repository's git common directory also stops it creating branches, refs or commits in the
+    shared repository. `allowUnsandboxedCommands: false` removes the escape hatch, and
+    `failIfUnavailable` makes a missing sandbox a failed run rather than an unsandboxed one.
+  - **Settings.** `--setting-sources ""` loads no user, project or local settings, so neither
+    the user's settings nor a `.claude/settings.json` in the reviewed repo can widen where the
+    run writes (an `additionalDirectories` entry, say). The run's settings come only from
+    `--settings`.
+  - **Subagents** it starts inherit all of this.
+
+  The sandbox guards against accidental edits, which is the risk here; Claude Code doesn't
+  offer it as a security boundary. On Linux it needs bubblewrap. `env -i` keeps the run from
+  inheriting the reviewer session's environment. The run can't write the worktree's index, so
+  the reviewer stages and diffs the result itself. As a backstop, the reviewer compares its own
+  checkout's state, the refs that contain the PR head, and the worktree's `HEAD` before and
+  after the run, then removes the worktree. It checks only refs containing the PR head because
+  other sessions move the shared repository's refs all the time, and a full comparison would
+  report their work as a breach. The worktree path is fixed
   per PR, so a rerun after an interrupted one finds the leftover and removes it before adding
   the worktree again; `/dev-cleanup` wouldn't offer it (see "dev-cleanup design" below).
 - **Shared threads.** A reviewer whose finding covers the same concern as the other's thread
