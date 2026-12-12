@@ -117,22 +117,22 @@ The implementer names each reviewer's thread ids in its messages.
    - **It exited zero:** take the resulting diff yourself:
      `git -C <worktree> add -A && git -C <worktree> diff --cached <head>`. The
      sandboxed run can't write the worktree's index, so it can't stage.
-   - **It exited non-zero:** the run failed. If its output says the sandbox
-     couldn't start, that's an `isolation` failure; otherwise (a usage limit,
-     an auth or API error) it's `simplify run failed`.
-   - **Your Bash tool timed out:** the run may still be going. Stop it with
-     `pkill -f '[c]laude -p .*<base>\.\.\.<head>'` (its prompt names that
-     range; the brackets keep the pattern from matching your own shell), then
-     check with `pgrep -f` and the same pattern that it has exited. It's
-     `simplify run failed`, timed out.
+   - **It exited non-zero:** the run failed.
+   - **Your Bash tool timed out:** the run failed, and may still be going.
+     Stop it with `pkill -f '[c]laude -p .*<base>\.\.\.<head>'` (its prompt
+     names that range; the brackets keep the pattern from matching your own
+     shell), then check with `pgrep -f` and the same pattern that it has
+     exited.
 5. Check that nothing outside the worktree changed: your checkout has the same
    `git rev-parse HEAD` and `git status --porcelain` as step 1 recorded, the
    same refs contain `<head>`, and `git -C <worktree> rev-parse HEAD` is still
    `<head>`. If anything differs, or step 4's run failed, post nothing and leave
    your checkout as it is. Do step 6, then end your turn with `VERDICT: 1 OPEN`
-   and one finding, quoting step 4's output and what differed: `isolation` if
-   anything differs or the sandbox couldn't start, otherwise
-   `simplify run failed`.
+   and one finding, quoting step 4's output and what differed:
+   - `isolation` if anything differs, or the run's output says the sandbox
+     couldn't start;
+   - otherwise `simplify run failed` (a usage limit, an auth or API error, a
+     timeout).
 6. Leave nothing behind. If `git worktree list` still shows the worktree's path,
    run `git worktree remove --force <path>`. Touch nothing else: other
    sessions' worktrees and branches aren't yours.
