@@ -65,12 +65,15 @@ and both reviewers' verdicts coming back; Round 1 is the reviewers' first pass.
 
   `/simplify` runs as a headless `claude -p` started in the worktree, under Claude Code's
   sandbox, so its writes are confined to the worktree:
-  - **File tools.** Without a permission prompt they can't write outside the working
-    directory, and `--permission-prompts none` denies every prompt.
-  - **Bash.** The sandbox blocks writes outside the working directory. `denyWrite` on the
-    repository's git common directory also stops it creating branches, refs or commits in the
-    shared repository. `allowUnsandboxedCommands: false` removes the escape hatch, and
-    `failIfUnavailable` makes a missing sandbox a failed run rather than an unsandboxed one.
+  - **File tools.** Without a permission prompt they can't write outside the run's
+    directories, and `--permission-prompts none` denies every prompt. The run has two: the
+    worktree and the `CLAUDE.md` copy's directory (below). `permissions.deny` rules for Edit
+    and Write close the second.
+  - **Bash.** The sandbox blocks writes outside the run's directories, and `denyWrite` closes
+    the copy's directory. `denyWrite` on the repository's git common directory also stops it
+    creating branches, refs or commits in the shared repository. `allowUnsandboxedCommands:
+    false` removes the escape hatch, and `failIfUnavailable` makes a missing sandbox a failed
+    run rather than an unsandboxed one.
   - **Settings.** `--setting-sources ""` loads no user, project or local settings, so neither
     the user's settings nor a `.claude/settings.json` in the reviewed repo can widen where the
     run writes (an `additionalDirectories` entry, say). The run's settings come only from
@@ -80,7 +83,7 @@ and both reviewers' verdicts coming back; Round 1 is the reviewers' first pass.
     directories instead, since `CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD=1` loads each
     added directory's `CLAUDE.md`. It adds the worktree, for the repo's file, and
     `<worktree>-claude-md`, which holds a copy of `~/.claude/CLAUDE.md`. Adding `~/.claude`
-    itself would let the run write there. Files loaded this way reach `/simplify`'s review
+    itself would open it to the run's writes. Files loaded this way reach `/simplify`'s review
     subagents. `--append-system-prompt-file` would reach only the main run, and keeps only the
     last file when repeated.
   - **Subagents** it starts inherit all of this.
