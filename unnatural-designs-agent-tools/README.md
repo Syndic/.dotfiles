@@ -67,8 +67,8 @@ and both reviewers' verdicts coming back; Round 1 is the reviewers' first pass.
   sandbox, so its writes are confined to the worktree:
   - **File tools.** Without a permission prompt they can't write outside the run's
     directories, and `--permission-prompts none` denies every prompt. The run has two: the
-    worktree and the `CLAUDE.md` copy's directory (below). `permissions.deny` rules for Edit
-    and Write close the second.
+    worktree and the `CLAUDE.md` copy's directory (below). A `permissions.deny` rule for Edit,
+    which also covers Write, closes the second.
   - **Bash.** The sandbox blocks writes outside the run's directories, and `denyWrite` closes
     the copy's directory. `denyWrite` on the repository's git common directory also stops it
     creating branches, refs or commits in the shared repository. `allowUnsandboxedCommands:
