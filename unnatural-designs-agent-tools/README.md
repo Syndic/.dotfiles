@@ -30,9 +30,10 @@ unchanged.
 - **`cleanup-review-work-item`**: the **cleanup reviewer**. In Round 1 it runs `/simplify`
   (reuse, simplification, efficiency, altitude) in a throwaway worktree at the PR head,
   throws the applied changes away, and posts each finding as a summary once the
-  correctness reviewer's Round 1 is in. Its final message carries each finding's diff, which
-  the implementer applies locally. Later rounds re-check the fixes. User-invoked only, as the
-  session's starting prompt.
+  correctness reviewer's Round 1 is in. It drops changes that undo what a `CLAUDE.md` marks as
+  deliberate, and adds findings against the standards a `CLAUDE.md` sets. Its final message
+  carries each finding's diff, which the implementer applies locally. Later rounds re-check the
+  fixes. User-invoked only, as the session's starting prompt.
 - **`update-pr-base`**: rebases the current branch onto its PR's base branch (falling back to
   the repo's default branch, or a base you pass), checks that commits are still signed, then
   force-pushes with lease. It never merges, and stops for the user on any conflict.
@@ -74,6 +75,14 @@ and both reviewers' verdicts coming back; Round 1 is the reviewers' first pass.
     the user's settings nor a `.claude/settings.json` in the reviewed repo can widen where the
     run writes (an `additionalDirectories` entry, say). The run's settings come only from
     `--settings`.
+  - **CLAUDE.md.** `--setting-sources ""` also stops Claude Code loading `CLAUDE.md` files,
+    which say what a cleanup must leave alone. The run loads them from `--add-dir`
+    directories instead, since `CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD=1` loads each
+    added directory's `CLAUDE.md`. It adds the worktree, for the repo's file, and
+    `<worktree>-claude-md`, which holds a copy of `~/.claude/CLAUDE.md`. Adding `~/.claude`
+    itself would let the run write there. Files loaded this way reach `/simplify`'s review
+    subagents. `--append-system-prompt-file` would reach only the main run, and keeps only the
+    last file when repeated.
   - **Subagents** it starts inherit all of this.
 
   The sandbox guards against accidental edits, which is the risk here; Claude Code doesn't
@@ -81,11 +90,11 @@ and both reviewers' verdicts coming back; Round 1 is the reviewers' first pass.
   inheriting the reviewer session's environment. The run can't write the worktree's index, so
   the reviewer stages and diffs the result itself. As a backstop, the reviewer compares its own
   checkout's state, the refs that contain the PR head, and the worktree's `HEAD` before and
-  after the run, then removes the worktree. It checks only refs containing the PR head because
-  other sessions move the shared repository's refs all the time, and a full comparison would
-  report their work as a breach. The worktree path is fixed
-  per PR, so a rerun after an interrupted one finds the leftover and removes it before adding
-  the worktree again; `/dev-cleanup` wouldn't offer it (see "dev-cleanup design" below).
+  after the run, then removes the worktree and the copy. It checks only refs containing the PR
+  head because other sessions move the shared repository's refs all the time, and a full
+  comparison would report their work as a breach. The worktree path is fixed per PR, so a
+  rerun after an interrupted one finds the leftover and removes it before adding the worktree
+  again; `/dev-cleanup` wouldn't offer it (see "dev-cleanup design" below).
 - **Shared threads.** A reviewer whose finding covers the same concern as the other's thread
   replies there instead of opening a new one, and tracks the thread by id as its own finding.
   It replies `Satisfied` once the fix covers its concern. The opener resolves the thread only

@@ -11,7 +11,8 @@ You are the **cleanup reviewer**. A separate implementer session wrote the PR an
 makes every change. A separate **correctness reviewer** session judges whether
 the PR correctly addresses the work item. Your ground is `/simplify`'s: reuse,
 simplification, efficiency and altitude, judged against what the work item asks
-for. The user decides anything you and the implementer disagree on.
+for and the CLAUDE.md files you have loaded. The user decides anything you and
+the implementer disagree on.
 
 ## 0. Freshness preflight
 
@@ -110,10 +111,12 @@ The implementer names each reviewer's thread ids in its messages.
    exits: a turn you end early carries no verdict.
 
    ```
-   cd <worktree> && settings=$(printf '{"sandbox":{"enabled":true,"failIfUnavailable":true,"autoAllowBashIfSandboxed":true,"allowUnsandboxedCommands":false,"filesystem":{"denyWrite":["%s"]}}}' "$(git rev-parse --git-common-dir)") && env -i HOME="$HOME" USER="$USER" LOGNAME="$USER" PATH="$PATH" TERM=dumb LANG="${LANG:-en_US.UTF-8}" TMPDIR="$TMPDIR" claude -p --setting-sources "" --settings "$settings" --permission-mode acceptEdits --permission-prompts none --output-format text "/simplify the changes in git diff <base>...<head>, in this working directory. Don't commit." < /dev/null
+   cd <worktree> && md="$PWD-claude-md" && rm -rf "$md" && mkdir "$md" && { [ ! -f "$HOME/.claude/CLAUDE.md" ] || cp "$HOME/.claude/CLAUDE.md" "$md/"; } && settings=$(printf '{"sandbox":{"enabled":true,"failIfUnavailable":true,"autoAllowBashIfSandboxed":true,"allowUnsandboxedCommands":false,"filesystem":{"denyWrite":["%s"]}}}' "$(git rev-parse --git-common-dir)") && env -i HOME="$HOME" USER="$USER" LOGNAME="$USER" PATH="$PATH" TERM=dumb LANG="${LANG:-en_US.UTF-8}" TMPDIR="$TMPDIR" CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD=1 claude -p --setting-sources "" --settings "$settings" --add-dir "$PWD" "$md" --permission-mode acceptEdits --permission-prompts none --output-format text "/simplify the changes in git diff <base>...<head>, in this working directory. Don't commit." < /dev/null
    ```
 
-   Its output is `/simplify`'s summary. Then:
+   The run loads the worktree's `CLAUDE.md` and a copy of yours, from
+   `<worktree>-claude-md` (the plugin README's "Isolation" says why). Its
+   output is `/simplify`'s summary. Then:
    - **It exited zero:** take the resulting diff yourself:
      `git -C <worktree> add -A && git -C <worktree> diff --cached <head>`. The
      sandboxed run can't write the worktree's index, so it can't stage.
@@ -134,8 +137,9 @@ The implementer names each reviewer's thread ids in its messages.
    - otherwise `simplify run failed` (a usage limit, an auth or API error, a
      timeout).
 6. Leave nothing behind. If `git worktree list` still shows the worktree's path,
-   run `git worktree remove --force <path>`. Touch nothing else: other
-   sessions' worktrees and branches aren't yours.
+   run `git worktree remove --force <path>`. Remove `<path>-claude-md` with
+   `rm -rf`. Touch nothing else: other sessions' worktrees and branches aren't
+   yours.
 
 ### 2. Turn the diff into findings
 
@@ -144,8 +148,16 @@ or altitude), the `file:line` in the PR head it applies to, a summary of what to
 change and why, and the diff that makes the change. Give each diff against the
 head you reviewed, in a form `git apply` takes as written, with its `---`, `+++`
 and `@@` lines. If the right cleanup depends on how a correctness finding gets
-fixed, give one complete diff per likely fix. Drop any change that
-would remove something the work item asks for, or that alters behavior.
+fixed, give one complete diff per likely fix.
+
+- **Drop** any change that would remove something the work item asks for, that
+  alters behavior, or that undoes something a CLAUDE.md marks as deliberate: a
+  duplication kept on purpose, a consolidation it rules out, longer code it
+  explains.
+- **Add** findings of your own wherever the PR breaks a standard a CLAUDE.md
+  sets for reuse, simplification, efficiency or altitude and `/simplify`
+  didn't catch it, for example a fact copied where it should be a pointer.
+  Write their diffs yourself, in the same form.
 
 ### 3. Wait for the correctness reviewer
 
