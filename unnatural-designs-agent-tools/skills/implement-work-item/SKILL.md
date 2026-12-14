@@ -191,7 +191,8 @@ characters), handle what woke you, then check step 5's condition:
   4. `SendMessage` **both** reviewers (their `local_…` ids) the same round:
      every disposition, marked with the reviewer and thread id it answers (a
      joined thread's disposition reaches both), the fix commits, the old and new
-     head SHAs, and each reviewer's thread ids.
+     head SHAs, each reviewer's thread ids, and any rebase you skipped since the
+     last round (**A rebase** below says what to report).
 - **A reviewer reports `preflight` naming only `implementer`-owned checks.**
   That finding isn't the PR's, and it's yours to fix without the user: no
   `PushNotification`, no wait. Once no reviewer's turn is running, fix each:
@@ -222,17 +223,49 @@ characters), handle what woke you, then check step 5's condition:
     a brief `PushNotification` and message if you've already notified).
   - **Caused by the PR**: fix (new commit), validate, push, and send the fix to
     both reviewers as a round.
-- **A merge conflict.** Bring the branch up to date only with the
-  `unnatural-designs-agent-tools:update-pr-base` skill, which rebases (never
-  `mcp__ccd_host__sync_with_base_branch`, which merges). It stops on conflicts:
-  report them to the user and wait, and once they're resolved finish the skill's
-  remaining steps. Then validate, and send it to both reviewers as a round,
-  saying it was a rebase and giving the old and new base SHAs.
+- **A merge conflict.** Once both reviewers have returned their verdicts for the
+  current round and neither's turn is running, bring the branch up to date only
+  with the `unnatural-designs-agent-tools:update-pr-base` skill, which rebases
+  (never `mcp__ccd_host__sync_with_base_branch`, which merges). It stops on
+  conflicts: report them to the user and wait, and once they're resolved finish
+  the skill's remaining steps. Then handle it as **A rebase** says.
+- **A rebase**, from a merge conflict or from a `/update-pr-base` the user ran in
+  this session. `<old-head>` is the head you last pushed before it, `<new-head>`
+  the head it pushed, and `<old-base>` and `<new-base>` the base SHAs
+  `update-pr-base` reports. Validate `<new-head>` first. If the user rebased
+  before both reviewers' verdicts for the current round were in, keep naming the
+  head they're reviewing in every message to them (Round 1's hand-off to the
+  cleanup reviewer included), and decide only once both verdicts are in. Skip
+  the round only when all of these hold:
+  1. The rebase finished without stopping on a conflict. Resolving a conflict
+     can change a commit, or drop one with `git rebase --skip`.
+  2. `git range-diff <old-base>..<old-head> <new-base>..<new-head>` marks every
+     commit `=` or `<`, with no `!` and no `>`. Without a conflict stop, a `<` is
+     a commit the base already contained.
+  3. None of the base's new commits touches a file the PR changes. This prints
+     nothing (the PR's side is the new range, so a dropped commit's files don't
+     count):
+
+     ```
+     comm -12 <(git diff --name-only --no-renames <old-base> <new-base> | sort) \
+       <(git diff --name-only --no-renames <new-base> <new-head> | sort)
+     ```
+
+  Otherwise send it to both reviewers as a round, saying it was a rebase and
+  giving the old and new base and head SHAs.
+
+  On a skip, message neither reviewer; each one's last verdict stands for
+  `<new-head>`. Carry the rebase into the next round you send, if there is one.
+  That message gives the last rebased head as the old head, so each reviewer's
+  `git diff <old>..<new>` starts from it, and reports each skipped rebase: its
+  old and new base and head SHAs, that range-diff marked every kept commit `=`,
+  and the commits it dropped (`<`), if any.
 - **A review comment a reviewer posted mid-round.** Ignore it and wait for its
   verdict.
 - **A message from the user.** Act on it, and relay any decision or new
   requirement in it to both reviewers quoting their words, so neither flags it
-  as a misreading.
+  as a misreading. A `/update-pr-base` they ran here isn't relayed as such:
+  handle it as **A rebase** says.
 
 **Escalate to the user** — stop iterating, present both positions side by side
 with each session's reasoning, and wait — when, for either reviewer's findings:
@@ -250,8 +283,9 @@ Relay the user's decision to both reviewers as above, then continue.
 
 Notify the user as soon as all of these hold:
 
-- **both** reviewers' latest verdicts are `VERDICT: AGREE`, every reviewer thread
-  is resolved, and you have nothing outstanding;
+- **both** reviewers' latest verdicts are `VERDICT: AGREE` (one from before a
+  rebase whose round you skipped counts), every reviewer thread is resolved, and
+  you have nothing outstanding;
 - the branch is pushed, with the PR head at your local head; and
 - no required check on the PR head is failing because of this PR
   (`gh pr checks <number> --required`). Don't wait on pending checks (the app
@@ -266,7 +300,8 @@ summary for the user's review before merging:
   most worth a careful look.
 - **Review outcome**: each finding, by reviewer, and whether it was fixed
   (commit) or dropped (why, and who decided). Name any unresolved thread that
-  isn't a reviewer's.
+  isn't a reviewer's, and any rebase whose round you skipped since the last
+  round.
 - **CI** on the PR head: required checks passed or still running; any
   non-required failure (and whether you're fixing it); any unrelated failure,
   with the evidence.

@@ -49,10 +49,20 @@ implementer's checkout and only read it. Each reviewer ends every turn with a ve
 and both reviewers' verdicts coming back; Round 1 is the reviewers' first pass.
 
 - **Lockstep rounds.** Every round goes to both reviewers, and the implementer answers no
-  finding until both verdicts are in, so each `VERDICT: AGREE` refers to the same head. In
-  Round 1, the cleanup reviewer runs `/simplify` straight away but posts nothing until the
-  implementer tells it the correctness reviewer's Round 1 has ended. `/simplify` runs in
-  Round 1 only.
+  finding until both verdicts are in, so each `VERDICT: AGREE` refers to the same head (a
+  skipped rebase aside; see **Rebases**). In Round 1, the cleanup reviewer runs `/simplify`
+  straight away but posts nothing until the implementer tells it the correctness reviewer's
+  Round 1 has ended. `/simplify` runs in Round 1 only.
+- **Rebases.** A rebase, whether `update-pr-base` ran for a merge conflict or the user ran
+  `/update-pr-base` in the implementer's session, goes to both reviewers as a round, which
+  they check with `git range-diff`. The implementer skips that round, and each reviewer's
+  last verdict stands for the rebased head, when the rebase left the PR's commits unchanged
+  and the base's new commits touch none of the PR's files (the exact checks are under
+  `implement-work-item`'s **A rebase**). A rebase usually comes long after the last round,
+  by when a reviewer's prompt cache has expired, so a round re-reads its whole context to
+  find nothing. The file check still sends a round when the base's new commits touch the
+  PR's files: new base content there can duplicate or contradict the PR even when
+  range-diff shows the PR unchanged.
 - **Isolation.** `/simplify` always applies its fixes, so it runs in a throwaway worktree.
   The cleanup reviewer adds it itself, with `git worktree add --detach` at the PR head, at
   `~/Work/worktrees/<repo>/agent-cleanup-<pr>`, where `<repo>` is the main checkout's base

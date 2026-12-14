@@ -99,15 +99,18 @@ names each reviewer's thread ids in its round messages.
 Every fix round goes to both reviewers. The implementer messages you a
 disposition per finding (yours, and those on threads you joined or that were
 joined), its fix commits, the old and new head SHAs, and each reviewer's thread
-ids.
+ids. It may also report a rebase it skipped as a round (see
+`implement-work-item`'s **A rebase**). Your last verdict stood for the rebased
+head, and the message gives that head as the old head, so `git diff <old>..<new>`
+covers only what came after the rebase.
 
 1. Re-check each fix and review `git diff <old>..<new>` for correctness
-   regressions (after a rebase, `git range-diff <old-base>..<old>
-   <new-base>..<new>`, so the base's own changes don't show as the PR's). Give
-   any doc the fixes change Round 1's newcomer read. Don't do another full
-   `--comment` run, which would duplicate comments. Post any new finding as an
-   inline comment, or join a cleanup thread on the same concern. With nothing
-   open, still re-check the diff and reaffirm `VERDICT: AGREE`.
+   regressions (when this round is itself a rebase, `git range-diff
+   <old-base>..<old> <new-base>..<new>`, so the base's own changes don't show as
+   the PR's). Give any doc the fixes change Round 1's newcomer read. Don't do
+   another full `--comment` run, which would duplicate comments. Post any new
+   finding as an inline comment, or join a cleanup thread on the same concern.
+   With nothing open, still re-check the diff and reaffirm `VERDICT: AGREE`.
 2. For each disputed finding, concede or hold, with your reasoning. A user
    decision relayed in the message settles that finding.
 3. On each thread you track, reply with how the finding was addressed (or why
