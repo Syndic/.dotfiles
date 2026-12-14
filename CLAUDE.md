@@ -315,9 +315,10 @@ nothing is built) and `uv.lock` pins every package, indirect ones included.
   the shebang, and that no other file carries a Python pin or uses setup-python.
 - **Installs:** every consumer runs `uv sync --locked`, which fails on a stale
   lock instead of rewriting it. `post-create.sh` and the `python-tooling` job
-  take every group (see "Two pytest runs"); `pre-commit` and `molecule` narrow with
-  `--no-default-groups --group <name>`. `uv lock --check` also runs as a
-  pre-commit hook, so the `pre-commit` job runs it too.
+  take every group (see "Two pytest runs"); the `pre-commit` and `molecule` jobs
+  narrow with `--no-default-groups` and the `--group`s they need.
+  `uv lock --check` also runs as a pre-commit hook, so the `pre-commit` job
+  runs it too.
 - **Baseline:** `~/.venv-baseline` installs from the pinned
   `test-requirements.txt`. It isn't the project (its `uv venv` passes
   `--no-project`), and 3.9 can't meet `requires-python`.
