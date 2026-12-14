@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """Run the test suites.
 
-  ./tests/run                  # everything (python + bash + lint + molecule)
-  ./tests/run fast             # python + bash + lint (skip molecule — no docker)
+  ./tests/run                  # everything (python + bash + pre-commit + molecule)
+  ./tests/run fast             # python + bash + pre-commit (skip molecule — no docker)
   ./tests/run python           # both pytest runs (3.9 baseline + tooling), in parallel
   ./tests/run bash             # just bats
-  ./tests/run lint             # yamllint + ansible-lint
+  ./tests/run pre-commit       # every pre-commit hook, as CI's `pre-commit` job runs them
   ./tests/run molecule         # every molecule scenario, in parallel (needs docker)
   ./tests/run molecule <role>  # one role's scenarios, in parallel — used by the CI matrix
   ./tests/run pull [role]      # pre-pull the scenarios' registry images
@@ -33,7 +33,7 @@ terminated and their partial logs flushed under an INTERRUPTED banner.
 
 Tunable via env: TICK=<seconds>, MAX_LIVE_LINES_PER_SUITE=<n>.
 
-Single-suite invocations (`bash` / `lint`) preserve fail-fast
+Single-suite invocations (`bash` / `pre-commit`) preserve fail-fast
 semantics — no parallelism, no summary, exit code propagates directly.
 
 Runs under the tooling venv's python3, which the devcontainer and the tooling
@@ -107,9 +107,9 @@ class Suite:
     subprocess. `prepare`, if set, runs serially before the suite starts —
     once per distinct callable, so suites sharing one run it once; used by
     homebrew's scenarios to build/pull their shared base image without
-    racing each other on `docker build`. Multi-command suites (lint,
-    molecule) wrap their commands in `bash -c '... && ...'` so they're
-    still one Popen-able invocation."""
+    racing each other on `docker build`. Multi-command suites (molecule)
+    wrap their commands in `bash -c '... && ...'` so they're still one
+    Popen-able invocation."""
 
     name: str
     argv: list[str]
@@ -192,8 +192,11 @@ PYTHON_SUITES = [
     Suite("python:tooling", [sys.executable, "-m", "pytest", "-v", "-o", "cache_dir=.pytest_cache/tooling"]),
 ]
 BASH_SUITE = Suite("bash", ["bats", "tests/bash"])
-# `&&` so a yamllint failure short-circuits ansible-lint.
-LINT_SUITE = Suite("lint", ["bash", "-c", "yamllint . && ansible-lint"])
+# CI's `pre-commit` job runs the same pre-commit command; CI=true makes the checks that
+# can't fix files fail rather than warn. See CLAUDE.md "Lint".
+PRECOMMIT_SUITE = Suite(
+    "pre-commit", ["env", "CI=true", "pre-commit", "run", "--all-files", "--show-diff-on-failure"]
+)
 
 
 def molecule_scenarios(role: str) -> list[Path]:
@@ -529,7 +532,7 @@ def _sigterm_to_keyboard_interrupt(_signum: int, _frame: object) -> None:
 
 
 def run_multi(include_molecule: bool) -> int:
-    suites = [*PYTHON_SUITES, BASH_SUITE, LINT_SUITE]
+    suites = [*PYTHON_SUITES, BASH_SUITE, PRECOMMIT_SUITE]
     if include_molecule:
         suites.extend(s for role in MOLECULE_ROLES for s in molecule_role_suites(role))
     return run_parallel(suites)
@@ -607,7 +610,7 @@ def run_parallel(suites: list[Suite]) -> int:
 # --------------------------------------------------------------------------- #
 # Dispatch
 # --------------------------------------------------------------------------- #
-USAGE = "usage: tests/run [python|bash|lint|molecule [role]|pull [role]|fast|all]"
+USAGE = "usage: tests/run [python|bash|pre-commit|molecule [role]|pull [role]|fast|all]"
 
 
 def main(argv: list[str]) -> int:
@@ -618,8 +621,8 @@ def main(argv: list[str]) -> int:
             return run_parallel(PYTHON_SUITES)
         case ["bash", *_]:
             return run_single_suite(BASH_SUITE)
-        case ["lint", *_]:
-            return run_single_suite(LINT_SUITE)
+        case ["pre-commit", *_]:
+            return run_single_suite(PRECOMMIT_SUITE)
         case ["molecule"]:
             return run_molecule(None)
         case ["molecule", role, *_]:

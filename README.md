@@ -162,14 +162,21 @@ below. `.devcontainer/post-create.sh` installs bats, pytest, pre-commit,
 molecule, yamllint, and ansible-lint, so no host-side setup is needed.
 
 ```bash
-./tests/run                         # everything (python + bash + lint + molecule)
-./tests/run fast                    # python + bash + lint (skip molecule — no docker)
+./tests/run                         # everything (python + bash + pre-commit + molecule)
+./tests/run fast                    # python + bash + pre-commit (skip molecule — no docker)
 ./tests/run python                  # pytest: the 3.9 baseline run + the tooling run, in parallel
 ./tests/run bash                    # bats only
-./tests/run lint                    # yamllint + ansible-lint
+./tests/run pre-commit              # every pre-commit hook, failing as CI does
 ./tests/run molecule                # molecule per-role scenarios (needs docker)
 pre-commit run --all-files          # run hooks manually (installed by post-create.sh)
 ```
+
+The pre-commit hooks come in two kinds. Fixers (trailing whitespace, final
+newline, LF line endings) fix the file and stop the commit: re-stage and commit
+again. Checks that can't fix anything (yamllint, ansible-lint, the repo's own
+guards) only warn on a local commit, so you can commit unfinished work and
+switch branches, but CI's `pre-commit` job fails on them, and so does
+`./tests/run pre-commit`. Details are in [CLAUDE.md](CLAUDE.md) under "Lint".
 
 All of it works the same on a **git worktree** as on a full clone: the
 devcontainer bridges the host's git common directory in, so `pre-commit` and
