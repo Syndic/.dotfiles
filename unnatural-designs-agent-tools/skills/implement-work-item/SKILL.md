@@ -223,21 +223,25 @@ characters), handle what woke you, then check step 5's condition:
     a brief `PushNotification` and message if you've already notified).
   - **Caused by the PR**: fix (new commit), validate, push, and send the fix to
     both reviewers as a round.
-- **A merge conflict.** Bring the branch up to date only with the
-  `unnatural-designs-agent-tools:update-pr-base` skill, which rebases (never
-  `mcp__ccd_host__sync_with_base_branch`, which merges). It stops on conflicts:
-  report them to the user and wait, and once they're resolved finish the skill's
-  remaining steps. Then validate, and handle it as **A rebase** says.
+- **A merge conflict.** Once both reviewers have returned their verdicts for the
+  current round and neither's turn is running, bring the branch up to date only
+  with the `unnatural-designs-agent-tools:update-pr-base` skill, which rebases
+  (never `mcp__ccd_host__sync_with_base_branch`, which merges). It stops on
+  conflicts: report them to the user and wait, and once they're resolved finish
+  the skill's remaining steps. Then handle it as **A rebase** says.
 - **A rebase**, from a merge conflict or from a `/update-pr-base` the user ran in
   this session. `<old-head>` is the head you last pushed before it, `<new-head>`
   the head it pushed, and `<old-base>` and `<new-base>` the base SHAs
-  `update-pr-base` reports. Skip the round only when all of these hold:
+  `update-pr-base` reports. Validate `<new-head>` first. If the user rebased
+  before both reviewers' verdicts for the current round were in, keep naming the
+  head they're reviewing in every message to them (Round 1's hand-off to the
+  cleanup reviewer included), and decide only once both verdicts are in. Skip
+  the round only when all of these hold:
   1. The rebase finished without stopping on a conflict. Resolving a conflict
      can change a commit, or drop one with `git rebase --skip`.
   2. `git range-diff <old-base>..<old-head> <new-base>..<new-head>` marks every
-     commit `=` or `<`, with no `!` and no `>`. A `<` from a rebase that didn't
-     stop is a commit dropped because the base already had its change, or it
-     became empty.
+     commit `=` or `<`, with no `!` and no `>`. Without a conflict stop, a `<` is
+     a commit the base already contained.
   3. None of the base's new commits touches a file the PR changes. This prints
      nothing (the PR's side is the new range, so a dropped commit's files don't
      count):
@@ -250,10 +254,9 @@ characters), handle what woke you, then check step 5's condition:
   Otherwise send it to both reviewers as a round, saying it was a rebase and
   giving the old and new base and head SHAs.
 
-  On a skip, message neither reviewer. Each one's last verdict stands for
-  `<new-head>`, and step 5 counts a `VERDICT: AGREE` from before the rebase as
-  current. Carry the rebase into the next round you send, if there is one. That
-  message gives the last rebased head as the old head, so each reviewer's
+  On a skip, message neither reviewer; each one's last verdict stands for
+  `<new-head>`. Carry the rebase into the next round you send, if there is one.
+  That message gives the last rebased head as the old head, so each reviewer's
   `git diff <old>..<new>` starts from it, and reports each skipped rebase: its
   old and new base and head SHAs, that range-diff marked every kept commit `=`,
   and the commits it dropped (`<`), if any.

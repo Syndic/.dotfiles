@@ -191,10 +191,9 @@ reviewer's thread ids, and it doesn't count as a round.
 `/simplify` runs in Round 1 only. Every fix round goes to both reviewers. The
 implementer messages you a disposition per finding (yours, and those on threads
 you joined or that were joined), its fix commits, the old and new head SHAs, and
-each reviewer's thread ids. It may also report a rebase it didn't send as a
-round, because range-diff showed it changed none of the PR's commits and the
-base's new commits touched none of the PR's files. Your last verdict stood for
-the rebased head, and the message gives that head as the old head, so
+each reviewer's thread ids. It may also report a rebase it skipped as a round
+(see `implement-work-item`'s **A rebase**). Your last verdict stood for the
+rebased head, and the message gives that head as the old head, so
 `git diff <old>..<new>` covers only what came after the rebase.
 
 1. Review `git diff <old>..<new>` (when this round is itself a rebase,
