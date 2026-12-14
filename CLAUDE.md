@@ -601,7 +601,7 @@ Homebrew…" lines arrive at the very end of the captured log.
 checks. Every hook runs locally on commit, and the `lint` job in `tests.yml`
 runs them all with `pre-commit run --all-files --show-diff-on-failure`.
 `lint` is a required check in the branch ruleset, so keep the job's name.
-`./tests/run lint` runs the same command with `CI=true`, so a local run
+`./tests/run pre-commit` runs the same command with `CI=true`, so a local run
 reproduces the gate.
 
 **Two kinds of hook:**
@@ -641,8 +641,7 @@ guard the list.
 **Line length** is 100 columns for every file type. Today only yamllint
 enforces a limit, at 120 (below). `.editorconfig` carries the encoding, line
 endings, final newline, trailing whitespace and per-type indentation for
-editors. `.git-blame-ignore-revs` lists formatting-only commits, under the
-policy at its top.
+editors.
 
 Configs:
 
@@ -686,7 +685,7 @@ Configs:
   `home_source/`, `tests/`, `.github/`, and molecule scratch dirs are
   excluded.
 
-Run locally via `./tests/run lint` (devcontainer; every tool lives in the
+Run locally via `./tests/run pre-commit` (devcontainer; every tool lives in the
 `~/.venv-tooling` uv venv `post-create.sh` builds, alongside ansible-core and
 the requirements-file collections — see "Galaxy collections come from
 requirements files, not a bundle"). Every pre-commit hook is `repo: local` /
@@ -710,18 +709,18 @@ markers.
 
 Required for behavior changes. Three suites: bats (bash), pytest (Python, as
 two runs — see "Two pytest runs"), and molecule (per-role Ansible scenarios).
-Lint runs as a fourth suite (`./tests/run lint`); see the section above.
+Lint runs as a fourth suite (`./tests/run pre-commit`); see the section above.
 
 Run them from the devcontainer (`bats` comes from `.devcontainer/Dockerfile`;
 `.devcontainer/post-create.sh` builds the uv venvs holding pytest, pre-commit,
 molecule, ansible-lint, and yamllint, from `pyproject.toml` + `uv.lock`).
 
 ```sh
-./tests/run                          # everything (python + bash + lint + molecule)
-./tests/run fast                     # python + bash + lint (skip molecule — no docker)
+./tests/run                          # everything (python + bash + pre-commit + molecule)
+./tests/run fast                     # python + bash + pre-commit (skip molecule — no docker)
 ./tests/run python                   # both pytest runs, in parallel
 ./tests/run bash                     # bats only
-./tests/run lint                     # every pre-commit hook, in CI mode
+./tests/run pre-commit               # every pre-commit hook, in CI mode
 ./tests/run molecule                 # every molecule scenario, in parallel (needs docker)
 ./tests/run molecule <role>          # one role's scenarios, in parallel (used by the CI matrix)
 ```
@@ -765,7 +764,7 @@ suites are terminated and their partial logs flushed under a red
 that, a hung scenario would leave nothing in the CI log, since every
 suite's output is buffered until it exits.
 
-Single-suite invocations (`bash`, `lint`) preserve fail-fast
+Single-suite invocations (`bash`, `pre-commit`) preserve fail-fast
 semantics — no parallelism, no summary, exit code propagates directly.
 
 Two trade-offs the parallel mode pays:

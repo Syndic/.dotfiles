@@ -1272,13 +1272,13 @@ def _ci_job_runs(job: str) -> list[str]:
 
 def test_ci_lint_job_and_tests_run_lint_run_the_same_precommit_command() -> None:
     """The `lint` job (a required check, so the name stays) runs every hook, and
-    ./tests/run lint reproduces it, CI mode included. See CLAUDE.md "Lint"."""
-    from tests_run import LINT_SUITE
+    ./tests/run pre-commit reproduces it, CI mode included. See CLAUDE.md "Lint"."""
+    from tests_run import PRECOMMIT_SUITE
 
     runs = _ci_job_runs("lint")
     assert runs[-1] == "pre-commit run --all-files --show-diff-on-failure"
     # CI=true, or the checks that can't fix files only warn.
-    assert LINT_SUITE.argv == ["env", "CI=true", *shlex.split(runs[-1])]
+    assert PRECOMMIT_SUITE.argv == ["env", "CI=true", *shlex.split(runs[-1])]
 
 
 def test_ci_lint_job_installs_every_group_the_hooks_need() -> None:

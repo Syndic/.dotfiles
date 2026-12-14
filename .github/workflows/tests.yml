@@ -59,7 +59,7 @@ jobs:
 
   lint:
     # Every pre-commit hook, with CI=true (Actions sets it) so the checks that
-    # can't fix files fail; ./tests/run lint runs the same command. See CLAUDE.md
+    # can't fix files fail; ./tests/run pre-commit runs the same command. See CLAUDE.md
     # "Lint". The job name is a required check. ansible-lint resolves imports at
     # parse time, so the Galaxy collections in requirements.yml must be
     # installed first, as post-create.sh does locally.
