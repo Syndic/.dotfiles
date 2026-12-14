@@ -5,7 +5,7 @@
   ./tests/run fast             # python + bash + pre-commit (skip molecule — no docker)
   ./tests/run python           # both pytest runs (3.9 baseline + tooling), in parallel
   ./tests/run bash             # just bats
-  ./tests/run pre-commit       # every pre-commit hook, as CI's `lint` job runs them
+  ./tests/run pre-commit       # every pre-commit hook, as CI's `pre-commit` job runs them
   ./tests/run molecule         # every molecule scenario, in parallel (needs docker)
   ./tests/run molecule <role>  # one role's scenarios, in parallel — used by the CI matrix
   ./tests/run pull [role]      # pre-pull the scenarios' registry images
@@ -192,7 +192,7 @@ PYTHON_SUITES = [
     Suite("python:tooling", [sys.executable, "-m", "pytest", "-v", "-o", "cache_dir=.pytest_cache/tooling"]),
 ]
 BASH_SUITE = Suite("bash", ["bats", "tests/bash"])
-# CI's `lint` job runs the same pre-commit command; CI=true makes the checks that
+# CI's `pre-commit` job runs the same pre-commit command; CI=true makes the checks that
 # can't fix files fail rather than warn. See CLAUDE.md "Lint".
 PRECOMMIT_SUITE = Suite(
     "pre-commit", ["env", "CI=true", "pre-commit", "run", "--all-files", "--show-diff-on-failure"]

@@ -1270,21 +1270,21 @@ def _ci_job_runs(job: str) -> list[str]:
     return [step["run"] for step in workflow["jobs"][job]["steps"] if "run" in step]
 
 
-def test_ci_lint_job_and_tests_run_lint_run_the_same_precommit_command() -> None:
-    """The `lint` job (a required check, so the name stays) runs every hook, and
+def test_ci_and_tests_run_run_the_same_precommit_command() -> None:
+    """The `pre-commit` job (a required check, so the name stays) runs every hook, and
     ./tests/run pre-commit reproduces it, CI mode included. See CLAUDE.md "Lint"."""
     from tests_run import PRECOMMIT_SUITE
 
-    runs = _ci_job_runs("lint")
+    runs = _ci_job_runs("pre-commit")
     assert runs[-1] == "pre-commit run --all-files --show-diff-on-failure"
     # CI=true, or the checks that can't fix files only warn.
     assert PRECOMMIT_SUITE.argv == ["env", "CI=true", *shlex.split(runs[-1])]
 
 
-def test_ci_lint_job_installs_every_group_the_hooks_need() -> None:
+def test_ci_precommit_job_installs_every_group_the_hooks_need() -> None:
     """The hooks call the lint group's tools and the pre-commit group's fixers;
     the job installs them from the same lock the devcontainer uses."""
-    syncs = [shlex.split(run) for run in _ci_job_runs("lint") if run.startswith("uv sync")]
+    syncs = [shlex.split(run) for run in _ci_job_runs("pre-commit") if run.startswith("uv sync")]
     assert len(syncs) == 1
     sync = syncs[0]
     assert "--locked" in sync

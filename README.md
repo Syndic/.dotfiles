@@ -175,7 +175,7 @@ The pre-commit hooks come in two kinds. Fixers (trailing whitespace, final
 newline, LF line endings) fix the file and stop the commit: re-stage and commit
 again. Checks that can't fix anything (yamllint, ansible-lint, the repo's own
 guards) only warn on a local commit, so you can commit unfinished work and
-switch branches, but CI's `lint` job fails on them, and so does
+switch branches, but CI's `pre-commit` job fails on them, and so does
 `./tests/run pre-commit`. Details are in [CLAUDE.md](CLAUDE.md) under "Lint".
 
 All of it works the same on a **git worktree** as on a full clone: the

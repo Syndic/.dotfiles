@@ -315,16 +315,16 @@ nothing is built) and `uv.lock` pins every package, indirect ones included.
   the shebang, and that no other file carries a Python pin or uses setup-python.
 - **Installs:** every consumer runs `uv sync --locked`, which fails on a stale
   lock instead of rewriting it. `post-create.sh` and the `python-tooling` job
-  take every group (see "Two pytest runs"); `lint` and `molecule` narrow with
+  take every group (see "Two pytest runs"); `pre-commit` and `molecule` narrow with
   `--no-default-groups --group <name>`. `uv lock --check` also runs as a
-  pre-commit hook, so the `lint` job runs it too.
+  pre-commit hook, so the `pre-commit` job runs it too.
 - **Baseline:** `~/.venv-baseline` installs from the pinned
   `test-requirements.txt`. It isn't the project (its `uv venv` passes
   `--no-project`), and 3.9 can't meet `requires-python`.
 
 All of it is Renovate-managed — see "Dependency updates".
 
-CI installs with uv too. The tooling jobs (`python-tooling`, `lint`, `molecule`)
+CI installs with uv too. The tooling jobs (`python-tooling`, `pre-commit`, `molecule`)
 share one setup-uv step (a YAML anchor) with `activate-environment`: it builds a
 venv in `runner.temp` on `.python-version`'s interpreter, which uv downloads, and
 puts it on PATH. Each job then runs `uv sync --locked --active`. They use no
@@ -415,7 +415,7 @@ bundle. Two files, split by who consumes them:
 - **`requirements.yml`** — runtime deps of the playbook (`community.general`
   for `osx_defaults`/`flatpak`, `geerlingguy.mac` for the dock role). Installed
   by `phase2.install_galaxy_requirements()` on every user host, by
-  `post-create.sh`, and by CI's `lint` + `molecule` jobs.
+  `post-create.sh`, and by CI's `pre-commit` + `molecule` jobs.
 - **`requirements-dev.yml`** — test-only deps (`community.docker`,
   `ansible.posix`, both needed by molecule's docker driver, not by any role).
   Installed by `post-create.sh` and CI's `molecule` job only. **Deliberately
@@ -598,9 +598,9 @@ Homebrew…" lines arrive at the very end of the captured log.
 ## Lint
 
 `.pre-commit-config.yaml` is the one definition of the formatting and lint
-checks. Every hook runs locally on commit, and the `lint` job in `tests.yml`
+checks. Every hook runs locally on commit, and the `pre-commit` job in `tests.yml`
 runs them all with `pre-commit run --all-files --show-diff-on-failure`.
-`lint` is a required check in the branch ruleset, so keep the job's name.
+`pre-commit` is a required check in the branch ruleset, so keep the job's name.
 `./tests/run pre-commit` runs the same command with `CI=true`, so a local run
 reproduces the gate.
 
@@ -692,7 +692,7 @@ requirements files, not a bundle"). Every pre-commit hook is `repo: local` /
 `language: system`, running those same venv binaries — so `pyproject.toml`'s
 `lint` and `pre-commit` groups (plus the ansible-core pin in its default set,
 which every `uv sync` installs) are the one pin for local and CI lint. The
-`lint` job syncs exactly those two groups. Don't switch them back to upstream
+`pre-commit` job syncs exactly those two groups. Don't switch them back to upstream
 `repo:` + `rev:` hooks: each builds its own env with an unpinned
 ansible-core, and Renovate's `pre-commit` manager is off by default, so the
 `rev:` never moves. `test_precommit_hooks_run_the_pinned_venv_tools`

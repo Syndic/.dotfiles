@@ -34,7 +34,7 @@ def main(argv: Sequence[str], environ: Mapping[str, str] = os.environ) -> int:
     if returncode == 0 or in_ci(environ):
         return returncode
     print(
-        f"warning: {argv[0]} exited {returncode}. Not blocking outside CI; the `lint` job fails on it.",
+        f"warning: {argv[0]} exited {returncode}. Not blocking outside CI; the `pre-commit` job fails on it.",
         file=sys.stderr,
     )
     return 0

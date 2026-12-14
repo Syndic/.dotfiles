@@ -57,7 +57,7 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y bats
       - run: bats tests/bash
 
-  lint:
+  pre-commit:
     # Every pre-commit hook, with CI=true (Actions sets it) so the checks that
     # can't fix files fail; ./tests/run pre-commit runs the same command. See CLAUDE.md
     # "Lint". The job name is a required check. ansible-lint resolves imports at
