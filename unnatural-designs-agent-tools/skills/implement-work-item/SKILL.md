@@ -202,9 +202,9 @@ characters), handle what woke you, then check step 5's condition:
   Then message that reviewer to run its preflight again and redo Round 1. That
   message isn't a round. If you can't explain a `branch` difference, or the same
   check comes back stale after your fix, treat it as the next bullet does.
-- **A reviewer reports `isolation`, `head moved`, or `preflight` naming any
-  `user`-owned check.** That finding isn't the PR's. Tell the user what the
-  reviewer reported and wait. Once they say it's fixed:
+- **A reviewer reports `isolation`, `simplify run failed`, `head moved`, or
+  `preflight` naming any `user`-owned check.** That finding isn't the PR's.
+  Tell the user what the reviewer reported and wait. Once they say it's fixed:
   - for a stale `plugin` or `skill`, the reviewer's loaded skill refreshes only
     when its command runs again, so ask the user to rerun that command in the
     reviewer's session (or start a new reviewer);

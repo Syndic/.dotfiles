@@ -30,9 +30,10 @@ unchanged.
 - **`cleanup-review-work-item`**: the **cleanup reviewer**. In Round 1 it runs `/simplify`
   (reuse, simplification, efficiency, altitude) in a throwaway worktree at the PR head,
   throws the applied changes away, and posts each finding as a summary once the
-  correctness reviewer's Round 1 is in. Its final message carries each finding's diff, which
-  the implementer applies locally. Later rounds re-check the fixes. User-invoked only, as the
-  session's starting prompt.
+  correctness reviewer's Round 1 is in. It drops changes that undo what a `CLAUDE.md` marks as
+  deliberate, and adds findings against the standards a `CLAUDE.md` sets. Its final message
+  carries each finding's diff, which the implementer applies locally. Later rounds re-check the
+  fixes. User-invoked only, as the session's starting prompt.
 - **`update-pr-base`**: rebases the current branch onto its PR's base branch (falling back to
   the repo's default branch, or a base you pass), checks that commits are still signed, then
   force-pushes with lease. It never merges, and stops for the user on any conflict.
@@ -55,20 +56,48 @@ and both reviewers' verdicts coming back; Round 1 is the reviewers' first pass.
 - **Isolation.** `/simplify` always applies its fixes, so it runs in a throwaway worktree.
   The cleanup reviewer adds it itself, with `git worktree add --detach` at the PR head, at
   `~/Work/worktrees/<repo>/agent-cleanup-<pr>`, where `<repo>` is the main checkout's base
-  name. Claude Code's own isolation (the `Agent` tool's `isolation: "worktree"`, and
-  `EnterWorktree`) puts worktrees under the main checkout's `.claude/worktrees`, which is
-  ruled out: repo-wide tools would see such a worktree as part of the main checkout's state.
-  That directory is kept locked (`root`, mode `000`) to enforce it. A subagent started with no
-  `isolation` runs `/simplify` there and reports the diff. Nothing pins that subagent's
-  working directory: it starts in the reviewer's checkout, which the implementer and the
-  correctness reviewer share. What keeps `/simplify` out of it is the subagent running every
-  command with `cd <worktree> &&` and every file tool on an absolute path under the worktree.
-  It checks first that the worktree is the one the reviewer added, and stops without running
-  `/simplify` if not. The reviewer records its checkout's state before the run and compares
-  it afterwards, so a stray edit is caught and reported, though not prevented. It then removes
-  the worktree. The path is fixed
-  per PR, so a rerun after an interrupted one finds the leftover and removes it before adding
-  the worktree again; `/dev-cleanup` wouldn't offer it (see "dev-cleanup design" below).
+  name. Claude Code's own worktree isolation (the `Agent` tool's `isolation: "worktree"`, and
+  `EnterWorktree` creating a worktree) puts worktrees under the main checkout's
+  `.claude/worktrees`, which is ruled out: repo-wide tools would see such a worktree as part of
+  the main checkout's state. That directory is kept locked (`root`, mode `000`) to enforce it.
+  `EnterWorktree` can also enter an outside worktree, but it asks the user to approve every such
+  entry, and no permission rule can pre-approve it.
+
+  `/simplify` runs as a headless `claude -p` started in the worktree, under Claude Code's
+  sandbox, so its writes are confined to the worktree:
+  - **File tools.** Without a permission prompt they can't write outside the run's
+    directories, and `--permission-prompts none` denies every prompt. The run has two: the
+    worktree and the `CLAUDE.md` copy's directory (below). A `permissions.deny` rule for Edit,
+    which also covers Write, closes the second.
+  - **Bash.** The sandbox blocks writes outside the run's directories, and `denyWrite` closes
+    the copy's directory. `denyWrite` on the repository's git common directory also stops it
+    creating branches, refs or commits in the shared repository. `allowUnsandboxedCommands:
+    false` removes the escape hatch, and `failIfUnavailable` makes a missing sandbox a failed
+    run rather than an unsandboxed one.
+  - **Settings.** `--setting-sources ""` loads no user, project or local settings, so neither
+    the user's settings nor a `.claude/settings.json` in the reviewed repo can widen where the
+    run writes (an `additionalDirectories` entry, say). The run's settings come only from
+    `--settings`.
+  - **CLAUDE.md.** `--setting-sources ""` also stops Claude Code loading `CLAUDE.md` files,
+    which say what a cleanup must leave alone. The run loads them from `--add-dir`
+    directories instead, since `CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD=1` loads each
+    added directory's `CLAUDE.md`. It adds the worktree, for the repo's file, and
+    `<worktree>-claude-md`, which holds a copy of `~/.claude/CLAUDE.md`. Adding `~/.claude`
+    itself would open it to the run's writes. Files loaded this way reach `/simplify`'s review
+    subagents. `--append-system-prompt-file` would reach only the main run, and keeps only the
+    last file when repeated.
+  - **Subagents** it starts inherit all of this.
+
+  The sandbox guards against accidental edits, which is the risk here; Claude Code doesn't
+  offer it as a security boundary. On Linux it needs bubblewrap. `env -i` keeps the run from
+  inheriting the reviewer session's environment. The run can't write the worktree's index, so
+  the reviewer stages and diffs the result itself. As a backstop, the reviewer compares its own
+  checkout's state, the refs that contain the PR head, and the worktree's `HEAD` before and
+  after the run, then removes the worktree and the copy. It checks only refs containing the PR
+  head because other sessions move the shared repository's refs all the time, and a full
+  comparison would report their work as a breach. The worktree path is fixed per PR, so a
+  rerun after an interrupted one finds the leftover and removes it before adding the worktree
+  again; `/dev-cleanup` wouldn't offer it (see "dev-cleanup design" below).
 - **Shared threads.** A reviewer whose finding covers the same concern as the other's thread
   replies there instead of opening a new one, and tracks the thread by id as its own finding.
   It replies `Satisfied` once the fix covers its concern. The opener resolves the thread only
