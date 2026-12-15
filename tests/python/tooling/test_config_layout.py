@@ -14,6 +14,7 @@ from pathlib import Path, PurePosixPath
 
 import pytest
 import yaml
+from repo_yaml import ci_job_runs, load_yaml, set_facts
 from tests_run import image_lines
 
 
@@ -21,10 +22,6 @@ REPO_ROOT = Path(__file__).resolve().parents[3]
 
 # Built and published by Syndic/unnatural_designs; this repo only consumes it.
 _SHARED_BASE_IMAGE = "ghcr.io/syndic/unnatural_designs-devcontainer-base"
-
-
-def _load_yaml(rel: str):
-    return yaml.safe_load((REPO_ROOT / rel).read_text())
 
 
 def _strings(node) -> list[str]:
@@ -36,18 +33,14 @@ def _strings(node) -> list[str]:
     return [node] if isinstance(node, str) else []
 
 
-def _set_facts(task: dict) -> dict:
-    return task.get("ansible.builtin.set_fact") or {}
-
-
 def test_site_targets_all_hosts() -> None:
-    plays = _load_yaml("site.yml")
+    plays = load_yaml("site.yml")
 
     assert plays and all(play["hosts"] == "all" for play in plays)
 
 
 def _inventory_groups() -> dict:
-    return _load_yaml("inventory.yml")["all"]["children"]
+    return load_yaml("inventory.yml")["all"]["children"]
 
 
 def test_inventory_defines_personal_and_work_machine_groups() -> None:
@@ -71,7 +64,7 @@ def test_group_sets_declares_both_purpose_and_os() -> None:
     """group_sets is the authoritative list of active group sets, iterated
     by every role's `lookup('vars', 'group_<set>_<thing>')` indirection.
     Order matters for concatenation (purpose contribution before os)."""
-    group_sets = _load_yaml("group_vars/all.yml")["group_sets"]
+    group_sets = load_yaml("group_vars/all.yml")["group_sets"]
 
     assert "purpose" in group_sets and "os" in group_sets
     assert group_sets.index("purpose") < group_sets.index("os"), (
@@ -85,8 +78,8 @@ def test_os_group_vars_define_their_layered_contributions() -> None:
     must declare every layered var that a role running on hosts in that
     group might consume. macos hosts run homebrew + macos_defaults;
     linux hosts run homebrew + apt + flatpak."""
-    macos = _load_yaml("group_vars/macos.yml")
-    linux = _load_yaml("group_vars/linux.yml")
+    macos = load_yaml("group_vars/macos.yml")
+    linux = load_yaml("group_vars/linux.yml")
 
     # macos.yml: brewfile (path) + macos_defaults vars (lists).
     assert macos["group_os_brewfile"] == "{{ playbook_dir }}/brewfiles/groups/macos.Brewfile"
@@ -123,12 +116,12 @@ def test_roles_use_lookup_vars_indirection_over_group_sets() -> None:
         ("homebrew", "brewfile"),
         ("macos_defaults", "macos_defaults"),
     ):
-        tasks = _load_yaml(f"roles/{role}/tasks/main.yml")
+        tasks = load_yaml(f"roles/{role}/tasks/main.yml")
         lookup = f"'group_' ~ item ~ '_{layered_var}'"
         resolves = [
             task for task in tasks
             if task.get("loop") == "{{ group_sets }}"
-            and any(lookup in value for value in _strings(_set_facts(task)))
+            and any(lookup in value for value in _strings(set_facts(task)))
         ]
         assert resolves, (
             f"{role} has no set_fact looking up group_<set>_{layered_var} over group_sets"
@@ -143,11 +136,11 @@ def test_brewfile_layering_is_split_across_common_group_and_host_vars() -> None:
     group_purpose_brewfile (the set-qualified name; see group_vars/all.yml
     for the naming convention). Scope is encoded as a prefix so vars at the
     same scope sort together alphabetically."""
-    all_vars = _load_yaml("group_vars/all.yml")
+    all_vars = load_yaml("group_vars/all.yml")
 
     assert all_vars["common_brewfile"] == "{{ playbook_dir }}/brewfiles/common.Brewfile"
     for group in ("personal", "work"):
-        assert _load_yaml(f"group_vars/{group}.yml")["group_purpose_brewfile"] == (
+        assert load_yaml(f"group_vars/{group}.yml")["group_purpose_brewfile"] == (
             f"{{{{ playbook_dir }}}}/brewfiles/groups/{group}.Brewfile"
         )
 
@@ -157,12 +150,12 @@ def test_macos_defaults_layering_uses_same_prefix_convention() -> None:
     layers for both osx_defaults entries and Dock items. Lock in that each
     scope is seeded as an empty list at the right scope, so an opt-in
     host can just append without first having to define the layer."""
-    all_vars = _load_yaml("group_vars/all.yml")
+    all_vars = load_yaml("group_vars/all.yml")
 
     for name in ("common_macos_defaults", "common_dockitems_persist", "common_dockitems_remove"):
         assert all_vars[name] == [], name
     for group in ("personal", "work"):
-        group_vars = _load_yaml(f"group_vars/{group}.yml")
+        group_vars = load_yaml(f"group_vars/{group}.yml")
         for name in (
             "group_purpose_macos_defaults",
             "group_purpose_dockitems_persist",
@@ -177,10 +170,10 @@ def test_macos_defaults_role_wires_layered_lists_and_dock() -> None:
     osx_defaults over it, (3) import geerlingguy.mac.dock behind
     macos_defaults_configure_dock, and (4) honor the
     macos_defaults_extras_script shell escape hatch."""
-    tasks = _load_yaml("roles/macos_defaults/tasks/main.yml")
+    tasks = load_yaml("roles/macos_defaults/tasks/main.yml")
 
-    composed = [_set_facts(t)["macos_defaults_resolved"] for t in tasks
-                if "macos_defaults_resolved" in _set_facts(t)]
+    composed = [set_facts(t)["macos_defaults_resolved"] for t in tasks
+                if "macos_defaults_resolved" in set_facts(t)]
     assert len(composed) == 1, "expected one set_fact of macos_defaults_resolved"
     for layer in ("common_macos_defaults", "macos_defaults_group_layer", "host_macos_defaults"):
         assert layer in composed[0], f"macos_defaults_resolved doesn't compose {layer}"
@@ -630,8 +623,8 @@ def test_ci_pulls_the_homebrew_image_tag_the_publish_workflow_pushes() -> None:
     """tests/run pulls MOLECULE_HOMEBREW_IMAGE_REPO at image-tag.sh's tag, so
     the publish workflow must push that repo under that tag. See CLAUDE.md
     "Homebrew molecule scenarios"."""
-    tests_yml = _load_yaml(".github/workflows/tests.yml")
-    publish = _load_yaml(".github/workflows/publish-molecule-images.yml")
+    tests_yml = load_yaml(".github/workflows/tests.yml")
+    publish = load_yaml(".github/workflows/publish-molecule-images.yml")
 
     repo = tests_yml["jobs"]["molecule"]["env"].get("MOLECULE_HOMEBREW_IMAGE_REPO")
     assert repo, "tests.yml's molecule job no longer sets MOLECULE_HOMEBREW_IMAGE_REPO"
@@ -655,7 +648,7 @@ def test_ci_pulls_the_homebrew_image_tag_the_publish_workflow_pushes() -> None:
 def test_molecule_ci_prepulls_images_before_the_installs() -> None:
     """The background pull only saves time if it starts before the
     `uv sync` it overlaps. See CLAUDE.md "Tests"."""
-    runs = _ci_job_runs("molecule")
+    runs = ci_job_runs("molecule")
     pull = "./tests/run pull ${{ matrix.role }}"
     pulls = [i for i, run in enumerate(runs) if run.startswith(pull)]
     installs = [i for i, run in enumerate(runs) if run.startswith("uv sync")]
@@ -890,7 +883,7 @@ def test_renovate_catch_all_does_not_group_majors() -> None:
 
 def test_host_brewfiles_live_under_brewfiles_hosts() -> None:
     for host_name in ("laptop24", "mini18", "mini26"):
-        assert _load_yaml(f"host_vars/{host_name}.yml")["host_brewfile"] == (
+        assert load_yaml(f"host_vars/{host_name}.yml")["host_brewfile"] == (
             f"{{{{ playbook_dir }}}}/brewfiles/hosts/{host_name}.Brewfile"
         )
 
@@ -1214,7 +1207,7 @@ _WARN_UNLESS_CI = "python3 tools/warn_unless_ci.py "
 
 def _precommit_hook_configs() -> dict[str, dict]:
     """{hook id: the hook's mapping, plus its repo under "repo"}, anchors resolved."""
-    config = yaml.safe_load((REPO_ROOT / ".pre-commit-config.yaml").read_text())
+    config = load_yaml(".pre-commit-config.yaml")
     return {
         hook["id"]: {**hook, "repo": repo["repo"]}
         for repo in config["repos"]
@@ -1292,17 +1285,12 @@ def test_yamllint_ignores_the_yaml_another_program_writes_and_no_other_tracked_f
     assert "exclude" not in _precommit_hook_configs()["yamllint"], ".yamllint's ignore is yamllint's one skip"
 
 
-def _ci_job_runs(job: str) -> list[str]:
-    workflow = yaml.safe_load((REPO_ROOT / ".github" / "workflows" / "tests.yml").read_text())
-    return [step["run"] for step in workflow["jobs"][job]["steps"] if "run" in step]
-
-
 def test_ci_and_tests_run_run_the_same_precommit_command() -> None:
     """The `pre-commit` job (a required check, so the name stays) runs every hook, and
     ./tests/run pre-commit reproduces it, CI mode included. See CLAUDE.md "Lint"."""
     from tests_run import PRECOMMIT_SUITE
 
-    runs = _ci_job_runs("pre-commit")
+    runs = ci_job_runs("pre-commit")
     assert runs[-1] == "pre-commit run --all-files --show-diff-on-failure"
     # CI=true, or the checks that can't fix files only warn.
     assert PRECOMMIT_SUITE.argv == ["env", "CI=true", *shlex.split(runs[-1])]
@@ -1311,7 +1299,7 @@ def test_ci_and_tests_run_run_the_same_precommit_command() -> None:
 def test_ci_precommit_job_installs_every_group_the_hooks_need() -> None:
     """The hooks call the lint group's tools and the pre-commit group's fixers;
     the job installs them from the same lock the devcontainer uses."""
-    syncs = [shlex.split(run) for run in _ci_job_runs("pre-commit") if run.startswith("uv sync")]
+    syncs = [shlex.split(run) for run in ci_job_runs("pre-commit") if run.startswith("uv sync")]
     assert len(syncs) == 1
     sync = syncs[0]
     assert "--locked" in sync
@@ -1428,7 +1416,7 @@ def test_manager_pattern_matches_mirrors_renovate(pattern: str, path: str, match
 def test_lock_workflow_regenerates_only_the_locks_whose_source_changed() -> None:
     """A Renovate PR that changes one lock's source mustn't regenerate the other
     lock. See CLAUDE.md "Lock regeneration on Renovate PRs"."""
-    workflow = yaml.safe_load((REPO_ROOT / ".github" / "workflows" / "renovate-lock-files.yml").read_text())
+    workflow = load_yaml(".github/workflows/renovate-lock-files.yml")
     steps = workflow["jobs"]["regenerate"]["steps"]
     detect = next(step for step in steps if step.get("id") == "changed")
     script = detect["with"]["script"]

@@ -26,6 +26,7 @@ import tomllib
 from pathlib import Path
 
 import yaml
+from repo_yaml import ci_job_runs
 
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -119,12 +120,6 @@ def _uv_sync_argv(line: str) -> list:
 def _group_flags(line: str) -> list:
     """The group-choosing flags of one `uv sync` command."""
     return [arg for arg in _uv_sync_argv(line) if arg.startswith(_GROUP_FLAGS)]
-
-
-def _job_run_lines(job: str) -> list:
-    """Each `run:` of one tests.yml job, YAML anchors resolved."""
-    steps = yaml.safe_load(TESTS_YML.read_text())["jobs"][job]["steps"]
-    return [step["run"] for step in steps if "run" in step]
 
 
 def _collection_entries(path: Path) -> list:
@@ -221,7 +216,7 @@ def test_ci_tooling_run_installs_what_the_local_tooling_venv_has() -> None:
     # Locally the tooling run executes in ~/.venv-tooling; the python-tooling
     # job must see the same packages, or a test passes locally and fails in CI.
     venv = _uv_sync_lines(POST_CREATE)
-    ci = [line for line in _job_run_lines("python-tooling") if "uv sync" in line]
+    ci = [line for line in ci_job_runs("python-tooling") if "uv sync" in line]
     assert len(venv) == 1, "expected one `uv sync` in post-create.sh"
     assert len(ci) == 1, "expected one `uv sync` in tests.yml's python-tooling job"
     # Both take the default groups, which must be all of them.

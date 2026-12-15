@@ -12,13 +12,8 @@ so a new role added to disk + one list but not the other would silently
 ship — local would run it, CI wouldn't (or vice versa). This test catches
 that the moment it happens."""
 
-from pathlib import Path
-
 import tests_run
-import yaml
-
-
-REPO_ROOT = Path(__file__).resolve().parents[3]
+from repo_yaml import REPO_ROOT, load_yaml
 
 
 def _roles_on_disk() -> set:
@@ -33,7 +28,7 @@ def _roles_in_tests_run() -> set:
 
 def _roles_in_ci_matrix() -> set:
     """Set of role names in the molecule job's `strategy.matrix.role` axis."""
-    workflow = yaml.safe_load((REPO_ROOT / ".github" / "workflows" / "tests.yml").read_text())
+    workflow = load_yaml(".github/workflows/tests.yml")
     return set(workflow["jobs"]["molecule"]["strategy"]["matrix"]["role"])
 
 
