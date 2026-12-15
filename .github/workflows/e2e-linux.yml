@@ -39,12 +39,14 @@ jobs:
           fetch-depth: 0
       - id: gate
         name: Check whether this change touches anything the round-trip exercises
+        # ascii_art/ is left out: the bootstrap displays it, but the round-trip asserts nothing
+        # about it, and tests/python/baseline/test_display_kilobyte.py covers the display.
         run: >-
           python3 tools/changed_paths_gate.py --output run
           group_vars/ host_vars/ roles/ brewfiles/ home_source/
           '*.py' '*.sh' '*.yml' '*.cfg'
           unnatural-designs-agent-tools/.claude-plugin/
-          'tests/e2e*' tests/lib/
+          'tests/e2e*' 'tests/e2e*/**' tests/lib/
           .github/workflows/e2e-linux.yml tools/changed_paths_gate.py
       - if: steps.gate.outputs.run == 'true'
         name: Run end-to-end Linux test (install ↔ uninstall round-trip)

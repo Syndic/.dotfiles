@@ -2,9 +2,9 @@
 
 Usage: python3 tools/changed_paths_gate.py --output NAME PATTERN [PATTERN...]
 
-A step in a required job calls this, and its later steps run only when it outputs `true`, so
-the check always reports (a trigger-level `paths:` filter would leave it Pending). PATTERNs are
-git glob pathspecs: `*` stops at `/`, and a directory matches everything under it.
+PATTERNs are git glob pathspecs: `*` stops at `/`, and a directory matches everything under
+it. A wildcard that matches a directory's name doesn't match the files in it: `tests/e2e*`
+misses `tests/e2e/run.py`, which takes `tests/e2e*/**`.
 
 The base comes from the event GitHub Actions describes in its environment:
 - `pull_request`: the PR's base commit;
@@ -43,34 +43,31 @@ def base_sha(event_name: str, event: Mapping) -> str | None:
     return None if set(sha) == {"0"} else sha
 
 
-def changed_matches(base: str, patterns: Sequence[str], cwd: str | None = None) -> list[str]:
+def changed_matches(base: str, patterns: Sequence[str]) -> list[str]:
     """Files changed between `base...HEAD` that match a pattern."""
     out = subprocess.run(
         ["git", "--glob-pathspecs", "diff", "--name-only", "--no-renames", f"{base}...HEAD",
          "--", *patterns],
-        cwd=cwd, check=True, capture_output=True, text=True,
+        check=True, capture_output=True, text=True,
     ).stdout
     return out.splitlines()
 
 
-def main(
-    argv: Sequence[str], environ: Mapping[str, str] = os.environ, cwd: str | None = None,
-) -> int:
+def main(argv: Sequence[str], environ: Mapping[str, str] = os.environ) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--output", required=True, help="the step output to set to true or false")
     parser.add_argument("patterns", nargs="+", metavar="PATTERN")
     args = parser.parse_args(argv)
 
     event_name = environ["GITHUB_EVENT_NAME"]
-    event_path = environ.get("GITHUB_EVENT_PATH")
-    event = json.loads(Path(event_path).read_text()) if event_path else {}
+    event = json.loads(Path(environ["GITHUB_EVENT_PATH"]).read_text())
     base = base_sha(event_name, event)
     if base is None:
         run = True
         print(f"{event_name} event with no base to diff against: doing the work.")
     else:
         try:
-            matches = changed_matches(base, args.patterns, cwd)
+            matches = changed_matches(base, args.patterns)
         except subprocess.CalledProcessError as error:
             print(f"changed_paths_gate: git diff against {base} failed:\n{error.stderr}",
                   file=sys.stderr)

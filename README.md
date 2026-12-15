@@ -191,8 +191,8 @@ fresh Debian container as a non-root sudo user, with a real Homebrew install,
 a real `brew install ansible` and the full playbook:
 
 ```bash
-./tests/e2e-linux.sh                # install only — ~4 min
-./tests/e2e-roundtrip-linux.sh      # install ↔ uninstall ↔ install ↔ uninstall --all — ~4 min
+./tests/e2e-linux.sh                # install only — ~4 min in CI
+./tests/e2e-roundtrip-linux.sh      # install ↔ uninstall ↔ install ↔ uninstall --all — ~4 min in CI
 ```
 
 The round-trip harness catches regressions where `uninstall.py` /

@@ -1095,9 +1095,7 @@ A second workflow, `.github/workflows/e2e-linux.yml`, holds the e2e jobs:
   round-trip exercises. The patterns that decide that live in one place, the
   arguments of the job's `gate` step: a few directories and root-level globs,
   a deliberate superset so a new bootstrap or role input is usually covered
-  without editing the list. `ascii_art/` is left out: the bootstrap displays
-  it, but the round-trip asserts nothing about it, and
-  `tests/python/baseline/test_display_kilobyte.py` covers the display.
+  without editing the list. What it leaves out, and why, is commented there.
 - **`e2e`** (wraps `tests/e2e-linux.sh`) runs only on `workflow_dispatch`
   (a job-level `if:`). The round-trip starts with the same
   `install.sh --host devbox` run, so requiring both would add a runner and no

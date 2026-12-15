@@ -1456,7 +1456,8 @@ def test_e2e_roundtrip_always_reports_and_gates_its_work_in_steps() -> None:
     workflow = _e2e_workflow()
     triggers = workflow[True]  # PyYAML reads the `on:` key as a boolean
     assert set(triggers) == {"pull_request", "workflow_dispatch"}
-    filters = {"paths", "paths-ignore", "branches", "branches-ignore"}
+    # `types:` too: leaving out, say, `synchronize` means no report for a new push.
+    filters = {"paths", "paths-ignore", "branches", "branches-ignore", "types"}
     assert not filters & set(triggers["pull_request"] or {}), "a filtered trigger never reports"
     assert workflow["concurrency"]["cancel-in-progress"] is True
     assert "github.event.pull_request.number" in workflow["concurrency"]["group"]

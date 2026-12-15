@@ -14,7 +14,7 @@ sys.path.insert(0, str(TOOLS))
 from changed_paths_gate import main  # noqa: E402
 
 ZERO = "0" * 40
-PATTERNS = ["roles/", "*.py", "tests/e2e*"]
+PATTERNS = ["roles/", "*.py", "tests/e2e*", "tests/e2e*/**"]
 
 
 def _git(repo: Path, *args: str) -> str:
@@ -46,18 +46,24 @@ def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     _git(repo, "init", "-q")
     files = {"README.md": "x\n", "roles/a/tasks/main.yml": "[]\n", "tests/lib/x.py": ""}
     _commit(repo, files, "base")
+    monkeypatch.chdir(repo)
     return repo
 
 
-def _run(repo: Path, tmp_path: Path, event_name: str, event: dict, capsys) -> tuple[int, str, str]:
+def _environ(tmp_path: Path, event_name: str, event: dict) -> dict:
+    """What Actions sets for a run of `event_name`, with an empty $GITHUB_OUTPUT."""
     event_file = tmp_path / "event.json"
     event_file.write_text(json.dumps(event))
     output = tmp_path / "github_output"
     output.write_text("")
-    environ = {"GITHUB_EVENT_NAME": event_name, "GITHUB_EVENT_PATH": str(event_file),
-               "GITHUB_OUTPUT": str(output)}
-    code = main(["--output", "run", *PATTERNS], environ, cwd=str(repo))
-    return code, output.read_text(), capsys.readouterr().out
+    return {"GITHUB_EVENT_NAME": event_name, "GITHUB_EVENT_PATH": str(event_file),
+            "GITHUB_OUTPUT": str(output)}
+
+
+def _run(repo: Path, tmp_path: Path, event_name: str, event: dict, capsys) -> tuple[int, str, str]:
+    environ = _environ(tmp_path, event_name, event)
+    code = main(["--output", "run", *PATTERNS], environ)
+    return code, Path(environ["GITHUB_OUTPUT"]).read_text(), capsys.readouterr().out
 
 
 def _pr(base: str) -> dict:
@@ -68,6 +74,7 @@ def _pr(base: str) -> dict:
     pytest.param({"roles/a/tasks/main.yml": "- debug:\n"}, "true", id="directory-pattern"),
     pytest.param({"phase2.py": ""}, "true", id="root-glob"),
     pytest.param({"tests/e2e-linux.sh": ""}, "true", id="prefix-glob"),
+    pytest.param({"tests/e2e/run.py": ""}, "true", id="prefix-glob-directory"),
     pytest.param({"roles/a/tasks/main.yml": None}, "true", id="deletion"),
     pytest.param({"README.md": "y\n"}, "false", id="no-match"),
     pytest.param({"tests/lib/y.py": ""}, "false", id="root-glob-stops-at-slash"),
@@ -125,17 +132,17 @@ def test_no_base_does_the_work(repo, tmp_path, capsys, event_name, event) -> Non
 
 
 def test_unfetched_base_fails_rather_than_skipping(repo, tmp_path, capsys) -> None:
-    event_file = tmp_path / "event.json"
-    event_file.write_text(json.dumps(_pr("1" * 40)))
-    environ = {"GITHUB_EVENT_NAME": "pull_request", "GITHUB_EVENT_PATH": str(event_file)}
-    assert main(["--output", "run", *PATTERNS], environ, cwd=str(repo)) == 1
+    environ = _environ(tmp_path, "pull_request", _pr("1" * 40))
+    del environ["GITHUB_OUTPUT"]
+    assert main(["--output", "run", *PATTERNS], environ) == 1
     captured = capsys.readouterr()
     assert "git diff against" in captured.err and "run=" not in captured.out
 
 
 def test_without_github_output_it_only_prints(repo, tmp_path, capsys) -> None:
-    environ = {"GITHUB_EVENT_NAME": "workflow_dispatch"}
-    assert main(["--output", "run", "roles/"], environ, cwd=str(repo)) == 0
+    environ = _environ(tmp_path, "workflow_dispatch", {})
+    del environ["GITHUB_OUTPUT"]
+    assert main(["--output", "run", "roles/"], environ) == 0
     assert capsys.readouterr().out.endswith("run=true\n")
 
 
@@ -143,14 +150,10 @@ def test_runs_as_a_script_in_the_checkout(repo, tmp_path) -> None:
     """The workflow calls it by path with the runner's python3 from the checkout's root."""
     base = _git(repo, "rev-parse", "HEAD")
     _commit(repo, {"phase2.py": ""}, "change")
-    event_file = tmp_path / "event.json"
-    event_file.write_text(json.dumps(_pr(base)))
-    output = tmp_path / "github_output"
+    environ = _environ(tmp_path, "pull_request", _pr(base))
     result = subprocess.run(
         [sys.executable, str(TOOLS / "changed_paths_gate.py"), "--output", "run", *PATTERNS],
-        cwd=repo, capture_output=True, text=True,
-        env={**os.environ, "GITHUB_EVENT_NAME": "pull_request",
-             "GITHUB_EVENT_PATH": str(event_file), "GITHUB_OUTPUT": str(output)},
+        cwd=repo, capture_output=True, text=True, env={**os.environ, **environ},
     )
     assert result.returncode == 0, result.stderr
-    assert output.read_text() == "run=true\n"
+    assert Path(environ["GITHUB_OUTPUT"]).read_text() == "run=true\n"
