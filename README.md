@@ -187,13 +187,12 @@ PR alongside pytest/bats. They cover the dotfiles, apt, flatpak, homebrew, and
 claude_code roles.
 
 Two end-to-end Linux harnesses live under `tests/`, both running inside a
-fresh Debian container as a non-root sudo user. Both are slow (real
-Homebrew install + real `brew install ansible` + full playbook), so neither
-is wired to push/PR — run them manually when you want a real-Linux check:
+fresh Debian container as a non-root sudo user, with a real Homebrew install,
+a real `brew install ansible` and the full playbook:
 
 ```bash
-./tests/e2e-linux.sh                # install only — ~5-10 min
-./tests/e2e-roundtrip-linux.sh      # install ↔ uninstall ↔ install ↔ uninstall --all — ~10-20 min
+./tests/e2e-linux.sh                # install only — ~4 min
+./tests/e2e-roundtrip-linux.sh      # install ↔ uninstall ↔ install ↔ uninstall --all — ~4 min
 ```
 
 The round-trip harness catches regressions where `uninstall.py` /
@@ -203,9 +202,11 @@ The round-trip harness catches regressions where `uninstall.py` /
 scripts share Docker plumbing via
 [`tests/lib/e2e-common.sh`](tests/lib/e2e-common.sh).
 
-Both run in CI via the `workflow_dispatch` jobs at
-[`.github/workflows/e2e-linux.yml`](.github/workflows/e2e-linux.yml) —
-trigger them from the Actions tab.
+In CI, [`.github/workflows/e2e-linux.yml`](.github/workflows/e2e-linux.yml)
+runs the round-trip as a required check on every pull request, doing the work
+only when the PR touches something it exercises; both harnesses also run from
+the Actions tab's manual trigger. [CLAUDE.md](CLAUDE.md) "CI" has the
+details.
 
 ## Dev environment
 

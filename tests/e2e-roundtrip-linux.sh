@@ -5,8 +5,8 @@
 # sync with install.sh / phase2.py / site.yml.
 #
 # Shares Docker plumbing with tests/e2e-linux.sh via tests/lib/e2e-common.sh.
-# Wired to .github/workflows/e2e-linux.yml as a workflow_dispatch-only job
-# alongside the install-only e2e — both are too slow for push/pull_request.
+# .github/workflows/e2e-linux.yml runs this same script in CI; when it runs
+# there is in CLAUDE.md "CI".
 #
 # Requirements:
 #   - A reachable Docker daemon (Docker Desktop or Colima on macOS works).
@@ -15,9 +15,8 @@
 #   E2E_IMAGE  base image (default: debian:stable)
 #   E2E_HOST   host profile to install (default: devbox)
 #
-# Runtime: roughly 10-20 minutes on a fresh Debian — install dominates,
-# and we run it twice. Plus a full --all teardown that includes the
-# Homebrew uninstall.
+# It installs twice, then runs a full --all teardown that includes the
+# Homebrew uninstall; CLAUDE.md "Tests" has the runtime.
 #
 # What it asserts is in tests/lib/e2e_assertions.py. The bash side here is
 # the choreographer; the assertion logic lives in Python so it can re-use
