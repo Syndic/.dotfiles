@@ -7,49 +7,40 @@ iterations) leaves the consuming task referencing an undefined variable.
 
 PR #57 added the `Initialize <role>_group_layer` task on the install side
 (roles/<role>/tasks/main.yml). The uninstall siblings need the same
-guarantee.
+guarantee."""
 
-Asserted via line-matching rather than YAML parsing, matching
-test_homebrew_role_defaults.py."""
-
-import re
 from pathlib import Path
+
+import yaml
 
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 
 
-def _find_line(lines: list, pattern: str) -> int:
-    """Return the 1-based line number of the first line matching `pattern`,
-    or -1 if no match."""
-    regex = re.compile(pattern)
-    for i, line in enumerate(lines, start=1):
-        if regex.search(line):
-            return i
-    return -1
+def _set_facts(task: dict) -> dict:
+    return task.get("ansible.builtin.set_fact") or {}
 
 
 def _assert_init_before_resolve(role: str, layer_var: str) -> None:
     path = REPO_ROOT / "roles" / role / "tasks" / "uninstall.yml"
-    lines = path.read_text().splitlines()
+    rel = path.relative_to(REPO_ROOT)
+    tasks = yaml.safe_load(path.read_text())
 
-    # `<var>: []` on its own line — the Initialize set_fact body.
-    init_line = _find_line(lines, rf"^\s+{re.escape(layer_var)}:\s*\[\s*\]\s*$")
-    # `loop: "{{ group_sets }}"` — the hallmark of the resolve loop, with
-    # tolerant whitespace inside the Jinja braces.
-    resolve_line = _find_line(lines, r'loop:\s*"\{\{\s*group_sets\s*\}\}"')
+    # The Initialize task: an unlooped set_fact of `<var>: []`.
+    inits = [i for i, t in enumerate(tasks)
+             if "loop" not in t and _set_facts(t).get(layer_var) == []]
+    # The resolve loop: a set_fact of the same var, looping over group_sets.
+    resolves = [i for i, t in enumerate(tasks)
+                if layer_var in _set_facts(t) and t.get("loop") == "{{ group_sets }}"]
 
-    assert init_line >= 0, (
-        f"{path.relative_to(REPO_ROOT)} is missing an Initialize task that "
-        f"sets {layer_var}: [] before the resolve loop runs"
+    assert inits, (
+        f"{rel} is missing an Initialize task that sets {layer_var}: [] "
+        f"before the resolve loop runs"
     )
-    assert resolve_line >= 0, (
-        f"{path.relative_to(REPO_ROOT)} has no `loop: \"{{{{ group_sets }}}}\"` "
-        f"resolve loop"
-    )
-    assert init_line < resolve_line, (
-        f"{path.relative_to(REPO_ROOT)} initializes {layer_var} on line "
-        f"{init_line}, after the resolve loop on line {resolve_line}"
+    assert resolves, f"{rel} has no set_fact of {layer_var} looping over group_sets"
+    assert inits[0] < resolves[0], (
+        f"{rel} initializes {layer_var} in task {inits[0]}, after the resolve loop "
+        f"(task {resolves[0]})"
     )
 
 

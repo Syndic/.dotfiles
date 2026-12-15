@@ -14,7 +14,7 @@ Plus the scoping asymmetry: `phase2.py` installs the runtime file only,
 so a user's machine never downloads molecule's docker-driver collections.
 
 This file also guards the repo-wide pin stance (CLAUDE.md "Dependency
-updates") on the dependency surfaces it can see in plain text: every
+updates") on the dependency surfaces it can read: every
 Galaxy collection, every pip requirement and every pyproject.toml
 dependency carries an exact version, the tooling installs sync the locked
 uv project, and the baseline installs go through `test-requirements.txt`
@@ -128,17 +128,14 @@ def _job_run_lines(job: str) -> list:
 
 
 def _collection_entries(path: Path) -> list:
-    """(name, pinned) for every collection entry in a requirements file.
+    """(name, pinned) for every entry in a requirements file's `collections:` list.
 
-    Plain parse: splitting on each
-    `- name:` list item scopes any following `version:` to that entry, so
-    the one-collection-per-item layout is the only assumption."""
-    blocks = re.split(r"\n\s*-\s+name:", path.read_text())
+    A bare-string entry (`- community.general`) names a collection with no version."""
     entries = []
-    for block in blocks[1:]:  # blocks[0] is the header/preamble
-        name = block.splitlines()[0].strip().strip("\"'")
-        pinned = bool(re.search(r"\n\s*version:\s*\S", block))
-        entries.append((name, pinned))
+    for entry in yaml.safe_load(path.read_text())["collections"]:
+        if isinstance(entry, str):
+            entry = {"name": entry}
+        entries.append((entry["name"], bool(str(entry.get("version") or "").strip())))
     return entries
 
 

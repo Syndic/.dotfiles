@@ -1,7 +1,7 @@
 ---
 name: cleanup-review-work-item
 description: The cleanup reviewer for implement-work-item — run /simplify on the PR in a sandboxed headless run, in a throwaway worktree it adds outside the main checkout, post its reuse, simplification, efficiency and altitude findings once the correctness reviewer's Round 1 is in (joining its threads where they cover the same concern), re-check every fix round, and reply to and resolve its own threads. Never applies a fix.
-argument-hint: <pr-number> <work item link, or its text verbatim> [Claim check: <report>]
+argument-hint: "<pr-number> <work item link, or its text verbatim> [Claim check: <report>]"
 disable-model-invocation: true
 ---
 

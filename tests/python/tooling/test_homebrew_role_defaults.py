@@ -10,20 +10,22 @@ also declare the variable, so there's one place to look."""
 
 from pathlib import Path
 
+import yaml
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 
 
 def test_homebrew_role_defaults_upgrade_outdated_is_true() -> None:
-    defaults_text = (REPO_ROOT / "roles" / "homebrew" / "defaults" / "main.yml").read_text()
+    defaults_path = REPO_ROOT / "roles" / "homebrew" / "defaults" / "main.yml"
+    defaults = yaml.safe_load(defaults_path.read_text())
 
-    assert "homebrew_upgrade_outdated: true" in defaults_text
+    assert defaults["homebrew_upgrade_outdated"] is True
 
 
 def test_group_vars_all_does_not_redeclare_homebrew_upgrade_outdated() -> None:
     """One source of truth: the variable lives in roles/homebrew/defaults/main.yml,
     not in group_vars/all.yml. group_vars would override the role default with
     the same value, which is pure noise."""
-    all_vars_text = (REPO_ROOT / "group_vars" / "all.yml").read_text()
+    all_vars = yaml.safe_load((REPO_ROOT / "group_vars" / "all.yml").read_text())
 
-    assert "homebrew_upgrade_outdated" not in all_vars_text
+    assert "homebrew_upgrade_outdated" not in all_vars

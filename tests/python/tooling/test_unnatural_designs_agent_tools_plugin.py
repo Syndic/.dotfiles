@@ -10,6 +10,7 @@ import re
 from pathlib import Path
 
 import pytest
+import yaml
 
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -22,13 +23,13 @@ def _load(name: str) -> dict:
 
 
 def _frontmatter(path: Path) -> dict:
-    """Top-level `key: value` pairs of a SKILL.md frontmatter block."""
+    """A SKILL.md's frontmatter block, parsed as YAML: a block that isn't valid YAML fails."""
     lines = path.read_text().splitlines()
     assert lines and lines[0] == "---", f"{path} has no frontmatter"
     end = lines.index("---", 1)
-    top_level = (line for line in lines[1:end] if ":" in line and not line.startswith(" "))
-    pairs = (line.split(":", 1) for line in top_level)
-    return {k.strip(): v.strip() for k, v in pairs}
+    meta = yaml.safe_load("\n".join(lines[1:end]))
+    assert isinstance(meta, dict), f"{path} frontmatter is not a mapping"
+    return meta
 
 
 def test_every_marketplace_entry_is_a_relative_path_plugin_inside_the_folder() -> None:
@@ -49,10 +50,10 @@ def test_marketplace_entry_names_match_manifest_names() -> None:
 
 
 def test_role_default_points_at_a_marketplace_in_this_repo() -> None:
-    defaults = (REPO_ROOT / "roles" / "claude_code" / "defaults" / "main.yml").read_text()
-    match = re.search(
-        r"^claude_code_marketplace_dir:\s*[\"']?\{\{\s*playbook_dir\s*\}\}/([^\"'\s]+)",
-        defaults, re.MULTILINE)
+    defaults_path = REPO_ROOT / "roles" / "claude_code" / "defaults" / "main.yml"
+    marketplace_dir = yaml.safe_load(defaults_path.read_text())["claude_code_marketplace_dir"]
+    # The value is a Jinja string, so the path under playbook_dir is matched as text.
+    match = re.fullmatch(r"\{\{\s*playbook_dir\s*\}\}/(\S+)", marketplace_dir)
     assert match, "claude_code_marketplace_dir should be relative to playbook_dir"
     assert (REPO_ROOT / match.group(1) / ".claude-plugin" / "marketplace.json").is_file()
 

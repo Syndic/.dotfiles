@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Dict, List, Set, Tuple
 
 import pytest
+import yaml
 
 REPO = Path(__file__).resolve().parents[3]
 BREWFILES = REPO / "brewfiles"
@@ -23,20 +24,8 @@ def casks(text: str) -> List[str]:
 
 
 def group_hosts(inventory: str, group: str) -> Set[str]:
-    """Hosts listed under `<group>: hosts:` in inventory.yml, without a YAML parser."""
-    hosts: Set[str] = set()
-    lines = inventory.splitlines()
-    for i, line in enumerate(lines):
-        if line.strip() != f"{group}:" or i + 1 >= len(lines) or lines[i + 1].strip() != "hosts:":
-            continue
-        indent = len(lines[i + 1]) - len(lines[i + 1].lstrip())
-        for host in lines[i + 2:]:
-            if host.strip() and len(host) - len(host.lstrip()) <= indent:
-                break
-            m = re.match(r"\s*([\w.-]+):\s*$", host)
-            if m and len(host) - len(host.lstrip()) == indent + 2:
-                hosts.add(m.group(1))
-    return hosts
+    """Hosts of the inventory group `all.children.<group>`."""
+    return set(yaml.safe_load(inventory)["all"]["children"][group]["hosts"] or {})
 
 
 def linux_reachable_brewfiles() -> List[Path]:
@@ -65,11 +54,14 @@ def test_casks_are_read_from_brewfile_lines() -> None:
 
 def test_group_hosts_reads_one_group() -> None:
     inventory = (
+        "# macos:\n#   hosts:\n#     commented:\n"
         "all:\n  children:\n    macos:\n      hosts:\n        mac1:\n        mac2:\n"
         "          ansible_host: localhost\n    linux:\n      hosts:\n        box:\n"
+        "    work:\n      hosts: {}\n"
     )
     assert group_hosts(inventory, "macos") == {"mac1", "mac2"}
     assert group_hosts(inventory, "linux") == {"box"}
+    assert group_hosts(inventory, "work") == set()
 
 
 def test_the_real_inventory_has_macos_hosts() -> None:

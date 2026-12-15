@@ -1,7 +1,7 @@
 ---
 name: correctness-review-work-item
 description: The correctness reviewer for implement-work-item — judge a PR against the work item it implements, post findings with /code-review --comment, read changed docs as a newcomer, re-check every fix round, and reply to and resolve its own threads. Runs beside the cleanup reviewer (cleanup-review-work-item), sharing threads where their findings meet.
-argument-hint: <pr-number> <work item link, or its text verbatim> [Claim check: <report>]
+argument-hint: "<pr-number> <work item link, or its text verbatim> [Claim check: <report>]"
 disable-model-invocation: true
 ---
 
