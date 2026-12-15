@@ -9,7 +9,7 @@ The install side (roles/<role>/tasks/main.yml) has the same `Initialize
 <role>_group_layer` task."""
 
 import yaml
-from repo_yaml import REPO_ROOT, set_facts
+from repo_yaml import REPO_ROOT, loops_over_group_sets, set_facts
 
 
 def _assert_init_before_resolve(role: str, layer_var: str) -> None:
@@ -22,7 +22,7 @@ def _assert_init_before_resolve(role: str, layer_var: str) -> None:
              if "loop" not in t and set_facts(t).get(layer_var) == []]
     # The resolve loop: a set_fact of the same var, looping over group_sets.
     resolves = [i for i, t in enumerate(tasks)
-                if layer_var in set_facts(t) and t.get("loop") == "{{ group_sets }}"]
+                if layer_var in set_facts(t) and loops_over_group_sets(t)]
 
     assert inits, (
         f"{rel} is missing an Initialize task that sets {layer_var}: [] "

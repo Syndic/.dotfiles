@@ -1,4 +1,5 @@
 """Parsed views of the repo's YAML files, shared by the tooling tests."""
+import re
 from pathlib import Path
 
 import yaml
@@ -14,6 +15,11 @@ def load_yaml(rel: str):
 def set_facts(task: dict) -> dict:
     """The `ansible.builtin.set_fact` body of one Ansible task, or {} if it sets none."""
     return task.get("ansible.builtin.set_fact") or {}
+
+
+def loops_over_group_sets(task: dict) -> bool:
+    """Whether the task's `loop:` is `{{ group_sets }}`, any whitespace inside the braces."""
+    return re.fullmatch(r"\{\{\s*group_sets\s*\}\}", task.get("loop") or "") is not None
 
 
 def ci_job_runs(job: str) -> list[str]:

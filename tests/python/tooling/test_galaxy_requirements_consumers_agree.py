@@ -25,6 +25,7 @@ import shlex
 import tomllib
 from pathlib import Path
 
+import pytest
 import yaml
 from repo_yaml import ci_job_runs
 
@@ -130,8 +131,13 @@ def _collection_entries(path: Path) -> list:
     for entry in yaml.safe_load(path.read_text())["collections"]:
         if isinstance(entry, str):
             entry = {"name": entry}
-        entries.append((entry["name"], bool(str(entry.get("version") or "").strip())))
+        entries.append((entry["name"], _exact_version(entry.get("version"))))
     return entries
+
+
+def _exact_version(version) -> bool:
+    """An exact collection version; `*`, a range or no version is not a pin."""
+    return re.fullmatch(r"\d+(\.\d+)*", str(version or "")) is not None
 
 
 def test_repo_declares_a_runtime_and_a_dev_requirements_file() -> None:
@@ -149,6 +155,19 @@ def test_every_collection_is_version_pinned() -> None:
         unpinned = [coll for coll, pinned in entries if not pinned]
         assert not unpinned, f"{name}: collections missing a version pin: {unpinned}"
 
+
+
+@pytest.mark.parametrize(("version", "exact"), [
+    ("14.1.0", True),
+    ("5", True),
+    ("*", False),
+    (">=14.0.0", False),
+    ("14.1.*", False),
+    ("", False),
+    (None, False),
+])
+def test_exact_version_tells_pins_from_ranges(version, exact: bool) -> None:
+    assert _exact_version(version) is exact
 
 def test_every_pip_requirement_is_pinned() -> None:
     # Same stance as the collections above, for the baseline's pip file.

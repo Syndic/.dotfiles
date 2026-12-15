@@ -14,7 +14,7 @@ from pathlib import Path, PurePosixPath
 
 import pytest
 import yaml
-from repo_yaml import ci_job_runs, load_yaml, set_facts
+from repo_yaml import ci_job_runs, load_yaml, loops_over_group_sets, set_facts
 from tests_run import image_lines
 
 
@@ -38,6 +38,17 @@ def test_site_targets_all_hosts() -> None:
 
     assert plays and all(play["hosts"] == "all" for play in plays)
 
+
+
+@pytest.mark.parametrize(("loop", "matches"), [
+    ("{{ group_sets }}", True),
+    ("{{group_sets}}", True),
+    ("{{ group_sets | list }}", False),
+    ("{{ other }}", False),
+    (None, False),
+])
+def test_loops_over_group_sets(loop, matches: bool) -> None:
+    assert loops_over_group_sets({"loop": loop} if loop else {}) is matches
 
 def _inventory_groups() -> dict:
     return load_yaml("inventory.yml")["all"]["children"]
@@ -120,7 +131,7 @@ def test_roles_use_lookup_vars_indirection_over_group_sets() -> None:
         lookup = f"'group_' ~ item ~ '_{layered_var}'"
         resolves = [
             task for task in tasks
-            if task.get("loop") == "{{ group_sets }}"
+            if loops_over_group_sets(task)
             and any(lookup in value for value in _strings(set_facts(task)))
         ]
         assert resolves, (
@@ -186,7 +197,9 @@ def test_macos_defaults_role_wires_layered_lists_and_dock() -> None:
     dock = [t for t in tasks
             if (t.get("ansible.builtin.import_role") or {}).get("name") == "geerlingguy.mac.dock"]
     assert len(dock) == 1, "expected one import_role of geerlingguy.mac.dock"
-    assert "macos_defaults_configure_dock" in dock[0].get("when", ""), (
+    when = dock[0].get("when", "")
+    conditions = when if isinstance(when, list) else [when]
+    assert any("macos_defaults_configure_dock" in c for c in conditions), (
         "the dock import isn't gated on macos_defaults_configure_dock"
     )
 
