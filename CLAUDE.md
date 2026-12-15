@@ -828,11 +828,12 @@ Without it, branch protection would have to enumerate `molecule (dotfiles)`,
 `molecule (apt)`, ..., and adding a role would mean updating the
 protection rule too.
 
-Why molecule on top of the e2e harnesses: the e2e suite is gated to manual
-`workflow_dispatch` because of its runtime, so per-PR coverage of role-level
-behavior would otherwise be zero. The molecule scenarios are fast enough to
-gate every PR. The dotfiles scenario in particular exercises the symlink +
-backup paths that have historically leaked regressions.
+Why molecule on top of the e2e harnesses: the round-trip installs one host
+profile (`devbox`) and runs only when a PR touches what it exercises (see
+"CI"), so it can't cover a role's edge cases. The molecule scenarios are fast
+enough to gate every PR and each targets one role's behavior. The dotfiles
+scenario in particular exercises the symlink + backup paths that have
+historically leaked regressions.
 
 The flatpak molecule scenario is intentionally **composition-only** — it
 mirrors the role's per-set `lookup('vars', ...)` resolve loop and the
@@ -858,12 +859,13 @@ installed a current Python. So pytest runs twice, split by directory:
   so the baseline tests can't pass on the tooling Python by mistake.
 - **Tooling run** — `tests/python/tooling/`: `tests/run`, CI/Renovate/config
   layout, role-file shape checks, role `library/` modules,
-  `.devcontainer/regenerate_devcontainer_lock.py`, and `tools/warn_unless_ci.py`.
+  `.devcontainer/regenerate_devcontainer_lock.py`, `tools/warn_unless_ci.py`, and
+  `tools/changed_paths_gate.py`.
   Role modules run under Ansible's interpreter (on a host, the Python of
   Homebrew's `ansible`, as `group_vars/all.yml` sets it), never
-  `/usr/bin/python3`; the lock script and the wrapper run only on a CI runner's
-  `python3` and in the devcontainer's pre-commit hooks. So the 3.9 pin covers
-  none of them. Plus `unnatural-designs-agent-tools/tests/`
+  `/usr/bin/python3`; the lock script, the wrapper and the gate run only on a CI
+  runner's `python3` and in the devcontainer. So the 3.9 pin covers none of
+  them. Plus `unnatural-designs-agent-tools/tests/`
   (kept in the plugin's folder so it extracts unchanged). The plugin's scripts
   run on a bootstrapped host, whose `python3` is Homebrew's (a dependency of
   the `ansible` phase 2 installs, ahead of `/usr/bin` once `.zprofile` runs
@@ -1040,10 +1042,10 @@ re-injection across the `su - testuser` boundary because login-mode `su`
 clears the env by default — leave that alone.
 
 - **`tests/e2e-linux.sh`** (install-only). Runs `install.sh` → `phase2.py`
-  → playbook end-to-end. ~5-10 min.
+  → playbook end-to-end. ~4 min in CI.
 - **`tests/e2e-roundtrip-linux.sh`** (install ↔ uninstall ↔ install ↔
   `uninstall --all`). Catches regressions where `uninstall.py` /
-  `uninstall.yml` fall out of sync with the install path. ~10-20 min.
+  `uninstall.yml` fall out of sync with the install path. ~4 min in CI.
   Assertion logic lives in `tests/lib/e2e_assertions.py`, which imports
   `dotfiles_manager.find_stale_managed_symlinks` from the installed repo
   so the managed-link manifest is enumerated by the same code production
@@ -1052,11 +1054,11 @@ clears the env by default — leave that alone.
   inside the container — not in the host repo — so backup-restore is
   exercised deterministically regardless of what `home_source/` ships.
 
-Both are **slow** (real Homebrew + `brew install ansible` + full
-playbook, twice for the round-trip plus a `--homebrew` teardown), so
-neither is wired to `push` or `pull_request`. Runs locally with just
-Docker; runs in CI via the manual `workflow_dispatch` jobs at
-`.github/workflows/e2e-linux.yml`. Same scripts in both contexts.
+Both do real work (a real Homebrew install, `brew install ansible` and the
+full playbook; twice for the round-trip, plus a `--homebrew` teardown), so
+CI runs the round-trip only on PRs that touch what it exercises, and the
+install-only harness only by hand; see "CI". Both run locally with just
+Docker; `.github/workflows/e2e-linux.yml` runs the same scripts in CI.
 
 **Out-of-scope for tests** — change these with extra care since there's no
 automated check:
@@ -1085,13 +1087,36 @@ automated check:
 pass before merge to main." If a feature branch shows no CI run, that's
 expected, not broken.
 
-A second workflow, `.github/workflows/e2e-linux.yml`, holds two
-**`workflow_dispatch`-only** jobs: `e2e` (wraps `tests/e2e-linux.sh`) and
-`e2e-roundtrip` (wraps `tests/e2e-roundtrip-linux.sh`). Both fire nothing
-automatically; trigger from the Actions tab when you want a real-Linux
-check — a single dispatch runs both jobs in parallel. Kept in its own
-workflow file so the manual trigger doesn't entangle the `tests.yml`
-gate.
+A second workflow, `.github/workflows/e2e-linux.yml`, holds the e2e jobs:
+
+- **`e2e-roundtrip`** (wraps `tests/e2e-roundtrip-linux.sh`) is a **required
+  check** that runs on every pull request, whatever its base, and on
+  `workflow_dispatch`. It does the work only when the PR changes something the
+  round-trip exercises. The patterns that decide that live in one place, the
+  arguments of the job's `gate` step: a few directories and root-level globs,
+  a deliberate superset so a new bootstrap or role input is usually covered
+  without editing the list. `ascii_art/` is left out: the bootstrap displays
+  it, but the round-trip asserts nothing about it, and
+  `tests/python/baseline/test_display_kilobyte.py` covers the display.
+- **`e2e`** (wraps `tests/e2e-linux.sh`) runs only on `workflow_dispatch`
+  (a job-level `if:`). The round-trip starts with the same
+  `install.sh --host devbox` run, so requiring both would add a runner and no
+  coverage.
+
+A required check can't be filtered at the trigger: a workflow that
+`paths:` or `branches:` filters out never reports, so the check sits Pending
+and blocks the PR. So the trigger has no filter, and the job's first step
+after checkout, `tools/changed_paths_gate.py`, diffs the PR against its base
+and outputs `run=true|false`; every later step carries
+`if: steps.gate.outputs.run == 'true'`. A PR that touches none of the patterns
+reports success in seconds. The gate is a step in the required job, not a job
+it `needs:`, and the job has no job-level `if:` and no `continue-on-error`:
+a job skipped by a failed dependency or by its own `if:` counts as passed,
+while a failing gate step fails the check. The gate's docstring is its
+contract (base selection per event, renames, failure modes); its tests are in
+the tooling run. A `concurrency` group cancels a PR's superseded runs.
+`test_e2e_roundtrip_always_reports_and_gates_its_work_in_steps` guards the
+shape.
 
 ## Dependency updates
 
