@@ -18,8 +18,11 @@ def set_facts(task: dict) -> dict:
 
 
 def loops_over_group_sets(task: dict) -> bool:
-    """Whether the task's `loop:` is `{{ group_sets }}`, any whitespace inside the braces."""
-    return re.fullmatch(r"\{\{\s*group_sets\s*\}\}", task.get("loop") or "") is not None
+    """Whether the task's `loop:` is `{{ group_sets }}`, any whitespace inside the braces.
+
+    A list `loop:` (or none) is not."""
+    loop = task.get("loop")
+    return isinstance(loop, str) and re.fullmatch(r"\{\{\s*group_sets\s*\}\}", loop) is not None
 
 
 def ci_job_runs(job: str) -> list[str]:

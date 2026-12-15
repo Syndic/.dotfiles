@@ -156,7 +156,6 @@ def test_every_collection_is_version_pinned() -> None:
         assert not unpinned, f"{name}: collections missing a version pin: {unpinned}"
 
 
-
 @pytest.mark.parametrize(("version", "exact"), [
     ("14.1.0", True),
     ("5", True),
@@ -168,6 +167,7 @@ def test_every_collection_is_version_pinned() -> None:
 ])
 def test_exact_version_tells_pins_from_ranges(version, exact: bool) -> None:
     assert _exact_version(version) is exact
+
 
 def test_every_pip_requirement_is_pinned() -> None:
     # Same stance as the collections above, for the baseline's pip file.

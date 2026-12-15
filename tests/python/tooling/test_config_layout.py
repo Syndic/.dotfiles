@@ -39,16 +39,17 @@ def test_site_targets_all_hosts() -> None:
     assert plays and all(play["hosts"] == "all" for play in plays)
 
 
-
 @pytest.mark.parametrize(("loop", "matches"), [
     ("{{ group_sets }}", True),
     ("{{group_sets}}", True),
     ("{{ group_sets | list }}", False),
     ("{{ other }}", False),
+    (["purpose", "os"], False),
     (None, False),
 ])
 def test_loops_over_group_sets(loop, matches: bool) -> None:
-    assert loops_over_group_sets({"loop": loop} if loop else {}) is matches
+    assert loops_over_group_sets({} if loop is None else {"loop": loop}) is matches
+
 
 def _inventory_groups() -> dict:
     return load_yaml("inventory.yml")["all"]["children"]
