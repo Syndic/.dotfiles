@@ -60,6 +60,7 @@ def main(
     parser.add_argument("--output", required=True, help="the step output to set to true or false")
     parser.add_argument("patterns", nargs="+", metavar="PATTERN")
     args = parser.parse_args(argv)
+    raise SystemExit("demo: forced gate failure (#156, throwaway)")
 
     event_name = environ["GITHUB_EVENT_NAME"]
     event_path = environ.get("GITHUB_EVENT_PATH")
