@@ -14,7 +14,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-import yaml
+from repo_yaml import ci_job_runs
 from tests_run import BASELINE_TEST_PATH, PYTHON_SUITES
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -74,8 +74,7 @@ def test_baseline_tests_each_import_a_baseline_module():
 
 
 def _ci_pytest_argv(job: str) -> list:
-    workflow = yaml.safe_load((REPO_ROOT / ".github" / "workflows" / "tests.yml").read_text())
-    runs = [step["run"] for step in workflow["jobs"][job]["steps"] if "run" in step]
+    runs = ci_job_runs(job)
     pytest_runs = [shlex.split(run) for run in runs if run.lstrip().startswith("pytest")]
     assert len(pytest_runs) == 1, f"expected one pytest step in the {job} job"
     return pytest_runs[0]

@@ -14,7 +14,7 @@ Plus the scoping asymmetry: `phase2.py` installs the runtime file only,
 so a user's machine never downloads molecule's docker-driver collections.
 
 This file also guards the repo-wide pin stance (CLAUDE.md "Dependency
-updates") on the dependency surfaces it can see in plain text: every
+updates") on the dependency surfaces it can read: every
 Galaxy collection, every pip requirement and every pyproject.toml
 dependency carries an exact version, the tooling installs sync the locked
 uv project, and the baseline installs go through `test-requirements.txt`
@@ -25,7 +25,9 @@ import shlex
 import tomllib
 from pathlib import Path
 
+import pytest
 import yaml
+from repo_yaml import ci_job_runs
 
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -121,25 +123,21 @@ def _group_flags(line: str) -> list:
     return [arg for arg in _uv_sync_argv(line) if arg.startswith(_GROUP_FLAGS)]
 
 
-def _job_run_lines(job: str) -> list:
-    """Each `run:` of one tests.yml job, YAML anchors resolved."""
-    steps = yaml.safe_load(TESTS_YML.read_text())["jobs"][job]["steps"]
-    return [step["run"] for step in steps if "run" in step]
-
-
 def _collection_entries(path: Path) -> list:
-    """(name, pinned) for every collection entry in a requirements file.
+    """(name, pinned) for every entry in a requirements file's `collections:` list.
 
-    Plain parse: splitting on each
-    `- name:` list item scopes any following `version:` to that entry, so
-    the one-collection-per-item layout is the only assumption."""
-    blocks = re.split(r"\n\s*-\s+name:", path.read_text())
+    A bare-string entry (`- community.general`) names a collection with no version."""
     entries = []
-    for block in blocks[1:]:  # blocks[0] is the header/preamble
-        name = block.splitlines()[0].strip().strip("\"'")
-        pinned = bool(re.search(r"\n\s*version:\s*\S", block))
-        entries.append((name, pinned))
+    for entry in yaml.safe_load(path.read_text())["collections"]:
+        if isinstance(entry, str):
+            entry = {"name": entry}
+        entries.append((entry["name"], _exact_version(entry.get("version"))))
     return entries
+
+
+def _exact_version(version) -> bool:
+    """An exact collection version; `*`, a range or no version is not a pin."""
+    return re.fullmatch(r"\d+(\.\d+)*", str(version or "")) is not None
 
 
 def test_repo_declares_a_runtime_and_a_dev_requirements_file() -> None:
@@ -156,6 +154,19 @@ def test_every_collection_is_version_pinned() -> None:
         assert entries, f"{name}: no collection entries parsed"
         unpinned = [coll for coll, pinned in entries if not pinned]
         assert not unpinned, f"{name}: collections missing a version pin: {unpinned}"
+
+
+@pytest.mark.parametrize(("version", "exact"), [
+    ("14.1.0", True),
+    ("5", True),
+    ("*", False),
+    (">=14.0.0", False),
+    ("14.1.*", False),
+    ("", False),
+    (None, False),
+])
+def test_exact_version_tells_pins_from_ranges(version, exact: bool) -> None:
+    assert _exact_version(version) is exact
 
 
 def test_every_pip_requirement_is_pinned() -> None:
@@ -224,7 +235,7 @@ def test_ci_tooling_run_installs_what_the_local_tooling_venv_has() -> None:
     # Locally the tooling run executes in ~/.venv-tooling; the python-tooling
     # job must see the same packages, or a test passes locally and fails in CI.
     venv = _uv_sync_lines(POST_CREATE)
-    ci = [line for line in _job_run_lines("python-tooling") if "uv sync" in line]
+    ci = [line for line in ci_job_runs("python-tooling") if "uv sync" in line]
     assert len(venv) == 1, "expected one `uv sync` in post-create.sh"
     assert len(ci) == 1, "expected one `uv sync` in tests.yml's python-tooling job"
     # Both take the default groups, which must be all of them.

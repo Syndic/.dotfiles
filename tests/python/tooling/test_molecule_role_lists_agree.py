@@ -12,13 +12,8 @@ so a new role added to disk + one list but not the other would silently
 ship — local would run it, CI wouldn't (or vice versa). This test catches
 that the moment it happens."""
 
-import re
-from pathlib import Path
-
 import tests_run
-
-
-REPO_ROOT = Path(__file__).resolve().parents[3]
+from repo_yaml import REPO_ROOT, load_yaml
 
 
 def _roles_on_disk() -> set:
@@ -32,13 +27,9 @@ def _roles_in_tests_run() -> set:
 
 
 def _roles_in_ci_matrix() -> set:
-    """Set of role names in the `matrix.role: [...]` axis of tests.yml."""
-    text = (REPO_ROOT / ".github" / "workflows" / "tests.yml").read_text()
-    # Match `role: [a, b, c]` under the matrix: block. The leading indent
-    # disambiguates from any other `role:` key elsewhere in the file.
-    match = re.search(r"^\s+role:\s*\[([^\]]+)\]", text, re.MULTILINE)
-    assert match, "matrix.role list not found in .github/workflows/tests.yml"
-    return {name.strip() for name in match.group(1).split(",")}
+    """Set of role names in the molecule job's `strategy.matrix.role` axis."""
+    workflow = load_yaml(".github/workflows/tests.yml")
+    return set(workflow["jobs"]["molecule"]["strategy"]["matrix"]["role"])
 
 
 def test_tests_run_lists_every_role_with_molecule_scenarios() -> None:
