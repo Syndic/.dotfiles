@@ -634,7 +634,7 @@ def test_molecule_scenarios_mirror_the_root_result_format() -> None:
 
 
 def test_ci_pulls_the_homebrew_image_tag_the_publish_workflow_pushes() -> None:
-    """tests/run pulls MOLECULE_HOMEBREW_IMAGE_REPO at image-tag.sh's tag, so
+    """tests/run pulls MOLECULE_HOMEBREW_IMAGE_REPO at image_tag.py's tag, so
     the publish workflow must push that repo under that tag. See CLAUDE.md
     "Homebrew molecule scenarios"."""
     tests_yml = load_yaml(".github/workflows/tests.yml")
@@ -655,8 +655,10 @@ def test_ci_pulls_the_homebrew_image_tag_the_publish_workflow_pushes() -> None:
     tags = metadata[0]["with"]["tags"].splitlines()
     assert "type=raw,value=${{ steps.image-tag.outputs.value }}" in tags
     image_tag = [s for s in steps if s.get("id") == "image-tag"]
-    # The step's run: is shell, so the script is matched as text inside it.
-    assert len(image_tag) == 1 and "roles/homebrew/molecule/image-tag.sh" in image_tag[0]["run"]
+    assert len(image_tag) == 1
+    assert shlex.split(image_tag[0]["run"]) == [
+        "python3", "roles/homebrew/molecule/image_tag.py", ">>", "$GITHUB_OUTPUT",
+    ]
 
 
 def test_molecule_ci_prepulls_images_before_the_installs() -> None:
@@ -903,7 +905,7 @@ def test_host_brewfiles_live_under_brewfiles_hosts() -> None:
 
 
 def test_homebrew_image_tag_covers_everything_the_build_reads() -> None:
-    """image-tag.sh hashes only the Dockerfile, so the build must read
+    """image_tag.py hashes only the Dockerfile, so the build must read
     nothing else from its context — a COPY'd file edited in a PR would
     otherwise keep main's tag and test main's image. Any `--mount` counts:
     a bare one defaults to a bind of the context."""
@@ -914,7 +916,7 @@ def test_homebrew_image_tag_covers_everything_the_build_reads() -> None:
         if not line.lstrip().startswith("#")
         and (re.match(r"\s*(COPY|ADD)\b", line, re.IGNORECASE) or "--mount" in line)
     ]
-    assert not reads, f"extend image-tag.sh to hash these inputs too: {reads}"
+    assert not reads, f"extend image_tag.py to hash these inputs too: {reads}"
 
 
 def test_ci_baseline_python_matches_the_devcontainer() -> None:

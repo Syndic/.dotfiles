@@ -10,7 +10,7 @@ on:
     branches: [main]
     paths:
       - 'roles/homebrew/molecule/Dockerfile'
-      - 'roles/homebrew/molecule/image-tag.sh'
+      - 'roles/homebrew/molecule/image_tag.py'
       - '.github/workflows/publish-molecule-images.yml'
   schedule:
     - cron: '0 8 1 * *'   # 1st of the month, 08:00 UTC — bounds image staleness
@@ -39,7 +39,7 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - id: image-tag
-        run: echo "value=$(roles/homebrew/molecule/image-tag.sh)" >> "$GITHUB_OUTPUT"
+        run: python3 roles/homebrew/molecule/image_tag.py >> "$GITHUB_OUTPUT"
 
       # The image-tag value is what tests/run pulls; `sha-<short>` pins a
       # regression to the publishing commit (via MOLECULE_HOMEBREW_IMAGE).

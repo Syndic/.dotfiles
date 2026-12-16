@@ -859,13 +859,13 @@ installed a current Python. So pytest runs twice, split by directory:
   so the baseline tests can't pass on the tooling Python by mistake.
 - **Tooling run** — `tests/python/tooling/`: `tests/run`, CI/Renovate/config
   layout, role-file shape checks, role `library/` modules,
-  `.devcontainer/regenerate_devcontainer_lock.py`, `tools/warn_unless_ci.py`, and
-  `tools/changed_paths_gate.py`.
+  `.devcontainer/regenerate_devcontainer_lock.py`, `tools/warn_unless_ci.py`,
+  `tools/changed_paths_gate.py`, and `roles/homebrew/molecule/image_tag.py`.
   Role modules run under Ansible's interpreter (on a host, the Python of
   Homebrew's `ansible`, as `group_vars/all.yml` sets it), never
-  `/usr/bin/python3`; the lock script, the wrapper and the gate run only on a CI
-  runner's `python3` and in the devcontainer. So the 3.9 pin covers none of
-  them. Plus `unnatural-designs-agent-tools/tests/`
+  `/usr/bin/python3`; the lock script, the wrapper, the gate and the image-tag
+  script run only on a CI runner's `python3` and in the devcontainer. So the 3.9
+  pin covers none of them. Plus `unnatural-designs-agent-tools/tests/`
   (kept in the plugin's folder so it extracts unchanged). The plugin's scripts
   run on a bootstrapped host, whose `python3` is Homebrew's (a dependency of
   the `ansible` phase 2 installs, ahead of `/usr/bin` once `.zprofile` runs
@@ -995,12 +995,13 @@ tagged `dotfiles-homebrew-molecule:local`, which every scenario's
 - **Pull from ghcr** when `MOLECULE_HOMEBREW_IMAGE_REPO` is set. CI sets
   it (job-level, in `tests.yml`) to
   `ghcr.io/syndic/dotfiles-homebrew-molecule` (lowercased; ghcr requires
-  it), and `tests/run` appends the tag `roles/homebrew/molecule/image-tag.sh`
-  prints: `dockerfile-<first 12 hex of the Dockerfile's sha256>`. The
-  published image is built + pushed by
-  `.github/workflows/publish-molecule-images.yml` under that same tag (via
-  the same script, plus `sha-<short>`) on pushes to `main`
-  that touch the Dockerfile, **plus a monthly `schedule:` rebuild** that
+  it), and `tests/run` appends the tag from
+  `roles/homebrew/molecule/image_tag.py`:
+  `dockerfile-<first 12 hex of the Dockerfile's sha256>`. The
+  published image is built + pushed under that same tag, and under
+  `sha-<short>`, by `.github/workflows/publish-molecule-images.yml` (which
+  computes the tag by running the same script on the runner's `python3`) on
+  pushes to `main` that touch the Dockerfile, **plus a monthly `schedule:` rebuild** that
   bounds base-image staleness so the gates scenario's upgrade path
   doesn't accumulate `brew upgrade` work as the baked formulae drift
   from live upstream. `MOLECULE_HOMEBREW_IMAGE` (a full ref) overrides

@@ -69,6 +69,7 @@ from _dotfiles_common import (  # noqa: E402
     run,
     warn,
 )
+from roles.homebrew.molecule import image_tag  # noqa: E402
 
 # Tunable via env. Cast at import so bad values surface immediately, not
 # partway through a parallel run.
@@ -103,37 +104,34 @@ def format_duration(seconds: float) -> str:
 # --------------------------------------------------------------------------- #
 @dataclass(frozen=True, slots=True)
 class Suite:
-    """One named test suite — an argv that runs the whole thing as a single
-    subprocess. `prepare`, if set, runs serially before the suite starts —
-    once per distinct callable, so suites sharing one run it once; used by
-    homebrew's scenarios to build/pull their shared base image without
-    racing each other on `docker build`. Multi-command suites (molecule)
-    wrap their commands in `bash -c '... && ...'` so they're still one
-    Popen-able invocation."""
+    """One named test suite — an argv, run in `cwd`, that runs the whole thing
+    as a single subprocess. `prepare`, if set, runs serially before the suite
+    starts — once per distinct callable, so suites sharing one run it once;
+    used by homebrew's scenarios to build/pull their shared base image without
+    racing each other on `docker build`."""
 
     name: str
     argv: list[str]
     prepare: Callable[[], None] | None = None
+    cwd: Path = REPO_ROOT
 
 
-HOMEBREW_IMAGE_DIR = REPO_ROOT / "roles" / "homebrew" / "molecule"
+HOMEBREW_IMAGE_DIR = image_tag.DOCKERFILE.parent
 
 
 def published_homebrew_image() -> str | None:
     """The published image to pull, or None to build locally.
     MOLECULE_HOMEBREW_IMAGE (a full ref, e.g. a `sha-<short>` tag while
     debugging) wins; otherwise MOLECULE_HOMEBREW_IMAGE_REPO (set by CI) at
-    this checkout's Dockerfile tag. A tag-script failure warns and builds."""
+    this checkout's Dockerfile tag. An unreadable Dockerfile warns and builds."""
     if image := os.environ.get("MOLECULE_HOMEBREW_IMAGE", "").strip():
         return image
     repo = os.environ.get("MOLECULE_HOMEBREW_IMAGE_REPO", "").strip()
     if not repo:
         return None
     try:
-        tag = subprocess.check_output(
-            [HOMEBREW_IMAGE_DIR / "image-tag.sh"], text=True
-        ).strip()
-    except (OSError, subprocess.CalledProcessError) as e:
+        tag = image_tag.tag(HOMEBREW_IMAGE_DIR / "Dockerfile")
+    except OSError as e:
         warn(f"molecule: can't compute the homebrew image tag ({e})")
         return None
     return f"{repo}:{tag}"
@@ -213,8 +211,9 @@ def molecule_role_suites(role: str) -> list[Suite]:
     return [
         Suite(
             name=f"molecule:{role}/{scenario.name}",
-            argv=["bash", "-c", f"cd roles/{role} && molecule test -s {scenario.name}"],
+            argv=["molecule", "test", "-s", scenario.name],
             prepare=prepare_homebrew_image if role == "homebrew" else None,
+            cwd=REPO_ROOT / "roles" / role,
         )
         for scenario in molecule_scenarios(role)
     ]
@@ -271,10 +270,18 @@ def pull_images(target_role: str | None) -> int:
 # --------------------------------------------------------------------------- #
 # Single-suite path (no dashboard, exit code propagates)
 # --------------------------------------------------------------------------- #
+# A shell's exit status for a command it can't find or run.
+CANT_START_RC = 127
+
+
 def run_single_suite(suite: Suite) -> int:
     if suite.prepare is not None:
         suite.prepare()
-    return subprocess.call(suite.argv, cwd=REPO_ROOT)
+    try:
+        return subprocess.call(suite.argv, cwd=suite.cwd)
+    except OSError as e:
+        warn(f"{suite.name}: can't start {suite.argv[0]}: {e}")
+        return CANT_START_RC
 
 
 # --------------------------------------------------------------------------- #
@@ -283,10 +290,11 @@ def run_single_suite(suite: Suite) -> int:
 @dataclass(slots=True)
 class SuiteRun:
     """One suite's parallel-run state. `result` is None until the suite
-    exits; once set, it's `(rc, elapsed_seconds)`."""
+    exits; once set, it's `(rc, elapsed_seconds)`. `proc` is None for a suite
+    that couldn't start: the next poll reports it as failed."""
 
     suite: Suite
-    proc: subprocess.Popen
+    proc: subprocess.Popen | None
     log_path: Path
     start_time: float
     result: tuple[int, float] | None = None
@@ -315,9 +323,15 @@ class ParallelRunner:
             # Popen dups the fd into the child; closing the parent handle
             # doesn't disturb the child.
             with open(log, "wb", buffering=0) as f:
-                proc = subprocess.Popen(
-                    s.argv, stdout=f, stderr=subprocess.STDOUT, cwd=REPO_ROOT,
-                )
+                try:
+                    proc = subprocess.Popen(
+                        s.argv, stdout=f, stderr=subprocess.STDOUT, cwd=s.cwd,
+                    )
+                except OSError as e:
+                    # Fail this suite, not the run: raising here would skip
+                    # __exit__ and orphan the suites already started.
+                    f.write(f"can't start {s.argv[0]}: {e}\n".encode())
+                    proc = None
             self.runs.append(SuiteRun(s, proc, log, time.time()))
 
     def __enter__(self) -> Self:
@@ -329,7 +343,7 @@ class ParallelRunner:
 
     def terminate(self) -> None:
         for r in self.runs:
-            if r.proc.poll() is None:
+            if r.proc is not None and r.proc.poll() is None:
                 try:
                     r.proc.terminate()
                 except ProcessLookupError:
@@ -339,7 +353,10 @@ class ParallelRunner:
         """Return any SuiteRuns that have completed since the last call."""
         newly_done = []
         for r in self.runs:
-            if r.result is None and (rc := r.proc.poll()) is not None:
+            if r.result is not None:
+                continue
+            rc = CANT_START_RC if r.proc is None else r.proc.poll()
+            if rc is not None:
                 r.result = (rc, time.time() - r.start_time)
                 newly_done.append(r)
         return newly_done

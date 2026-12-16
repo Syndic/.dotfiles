@@ -43,8 +43,6 @@ PERMANENT_SHELL = {
 }
 # Shell that predates the rule; the value is the #157 sub-issue that ports it.
 PENDING_PORTS = {
-    "roles/homebrew/molecule/image-tag.sh: shell script": "#173",
-    'tests/run: ["bash", "-c", f"cd roles/{role} && molecule test -s {scenario.name}"]': "#173",
     "roles/homebrew/tasks/uninstall.yml: `ansible.builtin.shell` task "
     "'Uninstall packages listed in each existing Brewfile layer'": "#174",
     ".devcontainer/initialize.sh: shell script": "#175",
@@ -54,15 +52,12 @@ PENDING_PORTS = {
     "tests/e2e-roundtrip-linux.sh: shell script": "#176",
     "tests/lib/e2e-common.sh: shell script": "#176",
     "tests/bash/test_devcontainer_initialize.bats: shell script": "#175",
-    "tests/bash/test_homebrew_image_tag.bats: shell script": "#173",
     "tests/bash/test_install.bats: shell script": "#177",
     "tests/bash/test_uninstall.bats: shell script": "#177",
     ".github/workflows/tests.yml: compound run: `sudo apt-get update && sudo apt-get install -y bats`": "#177",
     ".github/workflows/publish-molecule-images.yml: compound run: "
     "`echo \"value=$(echo '${{ github.repository_owner }}' | tr '[:upper:]' '[:lower:]')\" >> \"$GITHUB_OUTPUT\"`":
         "#178",
-    ".github/workflows/publish-molecule-images.yml: compound run: "
-    '`echo "value=$(roles/homebrew/molecule/image-tag.sh)" >> "$GITHUB_OUTPUT"`': "#173",
     '.github/workflows/tests.yml: compound run: `./tests/run pull ${{ matrix.role }} > "$RUNNER_TEMP/pull.log" 2>&1 &`':
         "#178",
     ".github/workflows/devcontainer.yml: compound run: `set -euo pipefail`": "#178",
