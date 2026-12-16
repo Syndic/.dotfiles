@@ -57,6 +57,29 @@
           - dotfiles_nested_stat.stat.islnk
           - dotfiles_nested_stat.stat.lnk_target == _container_fixture_root ~ '/common/.config/test/conf.toml'
 
+    - name: Stat each group scope's file in the shared directory
+      ansible.builtin.stat:
+        path: "{{ _test_home }}/.config/test/{{ item.file }}"
+        follow: false
+      loop:
+        - {file: purpose.toml, group: personal}
+        - {file: os.toml, group: macos}
+      register: dotfiles_group_file_stats
+
+    - name: Each group scope's file must link to its own home source
+      ansible.builtin.assert:
+        that:
+          - item.stat.islnk | default(false)
+          - >-
+            item.stat.lnk_target
+            == _container_fixture_root ~ '/groups/' ~ item.item.group ~ '/.config/test/' ~ item.item.file
+        fail_msg: >-
+          {{ item.item.file }} was not linked into the {{ item.item.group }} fixture
+          (stat: {{ item.stat }})
+      loop: "{{ dotfiles_group_file_stats.results }}"
+      loop_control:
+        label: "{{ item.item.file }}"
+
     - name: .config must be a real directory (not a symlink), so per-file symlinks compose
       ansible.builtin.stat:
         path: "{{ _test_home }}/.config"

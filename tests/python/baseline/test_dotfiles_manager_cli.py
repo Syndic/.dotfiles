@@ -68,22 +68,25 @@ def test_backup_info_prints_json(tmp_path, capsys):
 # ---------------------------------------------------------------------------
 # build-manifest
 # ---------------------------------------------------------------------------
-def _manifest_argv(tmp_path):
-    common = tmp_path / "home_source" / "common"
-    host = tmp_path / "home_source" / "hosts" / "laptop24"
-    write_file(common / ".zshrc", "common zshrc")
-    write_file(host / ".gitconfig", "host gitconfig")
-    return [
-        "build-manifest",
-        "--source-dir", str(common),
-        "--source-dir", str(host),
+def _manifest_argv(tmp_path, *layers):
+    """build-manifest argv for (flag, home source) pairs, in rank order."""
+    argv = ["build-manifest"]
+    for flag, source_dir in layers:
+        argv += [flag, str(source_dir)]
+    return argv + [
         "--managed-root", str(tmp_path / "home_source"),
         "--home-dir", str(tmp_path / "home"),
     ]
 
 
 def test_build_manifest_prints_manifest_json(tmp_path, capsys):
-    assert dotfiles_manager.main(_manifest_argv(tmp_path)) == 0
+    common = tmp_path / "home_source" / "common"
+    host = tmp_path / "home_source" / "hosts" / "laptop24"
+    write_file(common / ".zshrc", "common zshrc")
+    write_file(host / ".gitconfig", "host gitconfig")
+
+    argv = _manifest_argv(tmp_path, ("--source-dir", common), ("--source-dir", host))
+    assert dotfiles_manager.main(argv) == 0
 
     manifest = json.loads(capsys.readouterr().out)
     assert set(manifest) == {"directory_slots", "link_slots", "stale_links"}
@@ -91,28 +94,61 @@ def test_build_manifest_prints_manifest_json(tmp_path, capsys):
     assert rels == [".gitconfig", ".zshrc"]
 
 
-def test_build_manifest_accepts_many_source_dirs(tmp_path, capsys):
-    """--source-dir is repeatable; later layers override earlier ones."""
+def test_build_manifest_keeps_the_rank_order_across_both_flags(tmp_path, capsys):
+    """--source-dir and --group-source-dir append to one list, so a group's
+    home source keeps its place between common and the host."""
     common = tmp_path / "home_source" / "common"
     group_root = tmp_path / "home_source" / "groups" / "personal"
     host = tmp_path / "home_source" / "hosts" / "laptop24"
     write_file(common / ".zshrc", "common")
     write_file(group_root / ".zshrc", "group")
+    write_file(group_root / ".gitconfig", "group")
+    write_file(common / ".gitconfig", "common")
     write_file(host / ".zshrc", "host")
 
+    argv = _manifest_argv(
+        tmp_path,
+        ("--source-dir", common),
+        ("--group-source-dir", group_root),
+        ("--source-dir", host),
+    )
+    assert dotfiles_manager.main(argv) == 0
+    manifest = json.loads(capsys.readouterr().out)
+    assert {link_slot["rel"]: link_slot["src"] for link_slot in manifest["link_slots"]} == {
+        ".gitconfig": str(group_root / ".gitconfig"),
+        ".zshrc": str(host / ".zshrc"),
+    }
+
+
+def test_build_manifest_fails_on_a_group_scope_conflict(tmp_path, capsys):
+    """build-manifest never writes to $HOME; the role keeps $HOME unchanged on a
+    conflict by running it before any task that links or removes."""
+    purpose = tmp_path / "home_source" / "groups" / "personal"
+    os_group = tmp_path / "home_source" / "groups" / "macos"
+    write_file(purpose / ".gitconfig", "purpose")
+    write_file(os_group / ".gitconfig", "os")
+
+    argv = _manifest_argv(
+        tmp_path,
+        ("--group-source-dir", purpose),
+        ("--group-source-dir", os_group),
+    )
+    assert dotfiles_manager.main(argv) == 1
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "  .gitconfig: groups/personal, groups/macos" in captured.err
+
+
+def test_build_manifest_requires_a_source_dir(tmp_path, capsys):
     argv = [
         "build-manifest",
-        "--source-dir", str(common),
-        "--source-dir", str(group_root),
-        "--source-dir", str(host),
         "--managed-root", str(tmp_path / "home_source"),
         "--home-dir", str(tmp_path / "home"),
     ]
-    assert dotfiles_manager.main(argv) == 0
-    manifest = json.loads(capsys.readouterr().out)
-    assert [link_slot["src"] for link_slot in manifest["link_slots"]] == [
-        str(host / ".zshrc")
-    ]
+    with pytest.raises(SystemExit) as exc:
+        dotfiles_manager.main(argv)
+    assert exc.value.code == 2
+    assert "--source-dir or --group-source-dir" in capsys.readouterr().err
 
 
 def test_build_manifest_reports_nested_dotfiles(tmp_path, capsys):

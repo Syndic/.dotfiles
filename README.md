@@ -83,7 +83,7 @@ load-bearing.
 | `unnatural-designs-agent-tools/` | Claude Code plugin (and its own marketplace) holding personal skills, e.g. `/unnatural-designs-agent-tools:dev-cleanup`. The `claude_code` role registers it in `~/.claude/settings.json`; edits apply at the next Claude Code session. See [`unnatural-designs-agent-tools/README.md`](unnatural-designs-agent-tools/README.md). |
 | `brewfiles/` | Layered Homebrew package lists — `common.Brewfile` (cross-platform) + `groups/<group>.Brewfile` (per `purpose` and `os` group sets; macOS-only entries live in `groups/macos.Brewfile`) + `hosts/<host>.Brewfile`. Used on both macOS and Linuxbrew. |
 | `requirements.yml` | Ansible Galaxy collections (`community.general`, `geerlingguy.mac`) installed by `phase2.py` before the playbook runs. |
-| `home_source/common/`, `home_source/groups/<group>/`, `home_source/hosts/<host>/` | Source tree the `dotfiles` role symlinks into `$HOME`. Layered the same way as the package vars: common → per-group (one per active group set, e.g. `personal`/`macos`) → host. Later layers override earlier ones at the same relative path. |
+| `home_source/common/`, `home_source/groups/<group>/`, `home_source/hosts/<host>/` | Source tree the `dotfiles` role symlinks into `$HOME`. Layered the same way as the package vars: common → per-group (one per active group set, e.g. `personal`/`macos`) → host; see [Add or change a dotfile](#add-or-change-a-dotfile) for which one wins. |
 | `tests/` | bats + pytest unit suites, per-role molecule scenarios, and Linux e2e harnesses (see [`tests/`](tests/)). |
 | `.devcontainer/` | Debian devcontainer with ansible / ansible-lint / molecule / pytest / pre-commit pre-installed. |
 
@@ -96,9 +96,13 @@ under `$HOME`). For group-scoped overrides — e.g. only on `personal`
 machines or only on `macos` machines — use
 `home_source/groups/<group>/<path>`; for host-specific overrides, use
 `home_source/hosts/<host>/<path>`. Then re-run the install command — the
-`dotfiles` role builds the effective tree by layering common → per-group
-(one layer per active group set, in `group_sets` order) → host, with
-later layers overriding earlier ones at the same relative path. It backs
+`dotfiles` role builds the effective tree from common, the per-group
+directories (one per active group set) and the host's: at the same
+relative path the host's file wins over a group's, and a group's over
+common's. Two groups may share a directory, but not both supply the
+same file (or a file where the other has a directory): the run stops and
+names the path, and you move it to one group, to common, or to the host
+([ADR 0001](docs/adr/0001-group-scopes-are-unranked-peers.md)). It backs
 up any conflicting file in `$HOME` to `<name>.backup-N`, then replaces
 it with a symlink into the repo.
 

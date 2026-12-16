@@ -1,7 +1,9 @@
 ---
 # dotfiles role
-# Merge the layered home_source overlays (common + group_<set>_dotfiles for
-# each set + host), then symlink the effective tree into dotfiles_home_dir.
+# Link the scopes' home sources (common, then each group_<set>_dotfiles, then
+# the host's) into dotfiles_home_dir. dotfiles_manager.py's build-manifest
+# decides which entry wins at each path; how the scopes rank is in CLAUDE.md
+# under Conventions (home_source/).
 
 # Init guarantees dotfiles_group_source_dirs_layer is defined even when
 # group_sets is empty (the resolve loop below runs zero times in that case).
@@ -13,22 +15,26 @@
   ansible.builtin.set_fact:
     dotfiles_group_source_dirs_layer: >-
       {{ dotfiles_group_source_dirs_layer
-         + [lookup('vars', 'group_' ~ item ~ '_dotfiles')] }}
+         + [{'path': lookup('vars', 'group_' ~ item ~ '_dotfiles'),
+             'flag': '--group-source-dir'}] }}
   loop: "{{ group_sets }}"
   loop_control:
     label: "group_{{ item }}_dotfiles"
 
+# Each home source carries the build-manifest flag that says whether it is a
+# group scope's, in rank order: common, groups, host.
 - name: Stat each dotfiles source layer
   ansible.builtin.stat:
-    path: "{{ item }}"
+    path: "{{ item.path }}"
   loop: >-
-    {{ [common_dotfiles | default('')]
+    {{ [{'path': common_dotfiles | default(''), 'flag': '--source-dir'}]
        + dotfiles_group_source_dirs_layer
-       + [host_dotfiles | default(dotfiles_default_host_source_dir)] }}
+       + [{'path': host_dotfiles | default(dotfiles_default_host_source_dir),
+           'flag': '--source-dir'}] }}
   register: dotfiles_source_dir_stats
-  when: item | length > 0
+  when: item.path | length > 0
   loop_control:
-    label: "{{ item }}"
+    label: "{{ item.path }}"
 
 - name: Collect the dotfiles source layers that exist on disk
   ansible.builtin.set_fact:
@@ -49,12 +55,14 @@
 - name: Manage dotfiles symlinks
   when: dotfiles_present_source_dirs | length > 0
   block:
-    - name: Build the --source-dir argv tail
+    - name: Build the source-dir argv tail
       ansible.builtin.set_fact:
         dotfiles_source_dir_argv: >-
           {{ dotfiles_source_dir_argv | default([])
-             + ['--source-dir', item] }}
+             + [item.flag, item.path] }}
       loop: "{{ dotfiles_present_source_dirs }}"
+      loop_control:
+        label: "{{ item.flag }} {{ item.path }}"
 
     - name: Compute effective dotfiles manifest
       ansible.builtin.command:
