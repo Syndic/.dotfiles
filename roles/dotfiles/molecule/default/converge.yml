@@ -11,10 +11,13 @@
     _container_fixture_root: "{{ _container_root }}/home_source"
     _test_home: /root/testhome
     # Scenario is independent of the repo's group_vars; declare the layered
-    # vars the role consumes inline. Empty group_sets keeps the role's
-    # per-set lookup loop a no-op, leaving common + host as the only layers.
-    group_sets: []
+    # vars the role consumes inline. The two group scopes share a directory
+    # with each other and with common but supply no path in common, so the
+    # role passes them as group home sources and the manifest still merges.
+    group_sets: [purpose, os]
     common_dotfiles: "{{ _container_fixture_root }}/common"
+    group_purpose_dotfiles: "{{ _container_fixture_root }}/groups/personal"
+    group_os_dotfiles: "{{ _container_fixture_root }}/groups/macos"
   roles:
     - role: dotfiles
       vars:

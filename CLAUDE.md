@@ -1513,8 +1513,14 @@ leave every Claude Code session failing to load a marketplace that no longer exi
   three-layer shape as the package vars: `common/` + per-group
   `groups/<group>/` (one per active group set) + per-host `hosts/<name>/`,
   resolved via the `common_dotfiles` / `group_<set>_dotfiles` /
-  `host_dotfiles` vars. Later layers override earlier ones at the same
-  relative path. The role stat-and-skips absent layers, so a tree with
+  `host_dotfiles` vars. At the same relative path the host's entry wins
+  over a group's, and a group's over common's. Group scopes are unranked
+  peers: a path two of them supply fails `build-manifest` before `$HOME`
+  changes, even if the host supplies it too, so the role passes their
+  home sources as `--group-source-dir` (why: ADR 0001,
+  `docs/adr/0001-group-scopes-are-unranked-peers.md`). Directories don't
+  collide; a file in one group against anything in another does. The
+  role stat-and-skips absent layers, so a tree with
   only `common/` (today's state) is fine. It must contain **only plain
   files and directories** — no symlinks (they'd be linked as a
   symlink-to-symlink chain and break managed-link detection) and no

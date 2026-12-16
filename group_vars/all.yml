@@ -59,7 +59,9 @@ ansible_python_interpreter: "{{ ansible_playbook_python }}"
 # Ordered list of active group sets. Order determines concatenation order in
 # the layered vars (purpose contribution comes before os contribution, etc.).
 # Visual-only for list-typed layers; affects install order for the Brewfile
-# layer. Adding a new set: append it here, define the groups in inventory.yml,
+# layer. It never picks a winner between groups for a single-winner setting
+# such as dotfiles (docs/adr/0001-group-scopes-are-unranked-peers.md).
+# Adding a new set: append it here, define the groups in inventory.yml,
 # create group_vars/<group>.yml for each new group with all relevant
 # `group_<newset>_<thing>` vars declared.
 group_sets:
