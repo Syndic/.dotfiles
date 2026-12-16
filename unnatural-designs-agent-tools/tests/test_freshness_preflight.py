@@ -404,6 +404,32 @@ def test_report_names_an_owner_for_every_check(tmp_path: Path, origin: Path, plu
                                                       fp.IMPLEMENTER]
 
 
+def test_report_for_a_reviewer_without_a_pr_skips_only_the_branch_check(
+        tmp_path: Path, origin: Path, plugin: Path) -> None:
+    work = clone(origin, "work")
+    commit(work, "mine")  # would be a stale implementer branch check
+    calls: list[Sequence[str]] = []
+
+    def runner(argv: Sequence[str]) -> fp.Result:
+        calls.append(argv)
+        return fp.run(argv)
+
+    report = fp.preflight("reviewer", "demo", work, None, None, plugin_root=plugin,
+                          runner=runner)
+    assert [c["name"] for c in report["checks"]] == ["plugin", "skill", "devcontainer"]
+    assert not [argv for argv in calls if argv[0] == "gh"]
+
+
+def test_report_for_a_reviewer_with_a_pr_checks_the_branch_against_its_head(
+        tmp_path: Path, origin: Path, plugin: Path) -> None:
+    work = clone(origin, "work")
+    runner = gh_runner(git(work, "rev-parse", "HEAD"))
+    report = fp.preflight("reviewer", "demo", work, 7, None, plugin_root=plugin, runner=runner,
+                          only=["branch"])
+    assert [(c["name"], c["status"]) for c in report["checks"]] == [("branch", fp.OK)]
+    assert "PR #7" in report["checks"][0]["detail"]
+
+
 def test_report_runs_only_the_named_checks(tmp_path: Path, origin: Path, plugin: Path) -> None:
     work = clone(origin, "work")
     commit(work, "mine")  # a stale branch check, which `only` must leave out
@@ -421,7 +447,15 @@ def test_main_runs_only_the_checks_named_with_check(tmp_path: Path, capsys) -> N
     assert [c["name"] for c in report["checks"]] == ["devcontainer"]
 
 
-def test_main_requires_a_pr_for_a_reviewer(capsys) -> None:
+def test_main_runs_a_reviewer_without_a_pr(tmp_path: Path, capsys) -> None:
+    git(tmp_path, "init", "-q")
+    assert fp.main(["--role", "reviewer", "--skill", "x", "--repo", str(tmp_path),
+                    "--check", "devcontainer"]) == 0
+    report = json.loads(capsys.readouterr().out)
+    assert [c["name"] for c in report["checks"]] == ["devcontainer"]
+
+
+def test_main_refuses_a_reviewer_branch_check_without_a_pr(capsys) -> None:
     with pytest.raises(SystemExit):
-        fp.main(["--role", "reviewer", "--skill", "x"])
+        fp.main(["--role", "reviewer", "--skill", "x", "--check", "branch"])
     assert "--pr" in capsys.readouterr().err

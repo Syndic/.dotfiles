@@ -1,6 +1,6 @@
 ---
 name: implement-work-item
-description: Implement a triaged work item end to end — run a freshness preflight, check the work item's claims and surface ambiguity before coding, ship it as a PR, then iterate in lockstep with two review sessions, a correctness reviewer (correctness-review-work-item) and a cleanup reviewer (cleanup-review-work-item), until both agree, escalating disagreements to the user, and notify the user with a per-file summary once they agree, fixing CI failures the PR causes and surfacing unrelated ones. Never merges; the user does.
+description: Implement a triaged work item end to end — start two review sessions, a correctness reviewer (correctness-review-work-item) and a cleanup reviewer (cleanup-review-work-item), run a freshness preflight, check the work item's claims and surface ambiguity before coding, ship it as a PR, then iterate with both reviewers in lockstep until both agree, escalating disagreements to the user, and notify the user with a per-file summary once they agree, fixing CI failures the PR causes and surfacing unrelated ones. Never merges; the user does.
 argument-hint: <issue number or URL, or a description of the work>
 disable-model-invocation: true
 ---
@@ -22,14 +22,54 @@ reviewer disagree on.
 Never merge the PR, enable auto-merge, or offer to merge it. The user does a
 final review and merges it themself.
 
-Before step 2's PR, load the deferred tools this uses with one `ToolSearch`:
-`mcp__ccd_pr__set_monitor`, `mcp__ccd_session__start_session`, `mcp__ccd_session_mgmt__list_events`,
-`SendMessage` and `PushNotification`. If session tools aren't available here (for
-example in the CLI), skip step 3.1: do step 3.2, then stop, tell the user, and ask
-whether to run both reviewers, the correctness reviewer and the cleanup reviewer,
-as subagents instead (step 3.3).
+First, before anything else, load the deferred tools this uses with one
+`ToolSearch`: `mcp__ccd_pr__set_monitor`, `mcp__ccd_session__start_session`,
+`mcp__ccd_session_mgmt__list_events`, `SendMessage` and `PushNotification`. If
+session tools aren't available here (for example in the CLI), skip step 0's
+reviewer starts and every message to the reviewers before step 3. After the PR,
+skip step 3.1: do step 3.2, then stop, tell the user, and ask whether to run both
+reviewers, the correctness reviewer and the cleanup reviewer, as subagents instead
+(step 3.3).
 
-## 0. Freshness preflight
+## 0. Start the reviewers, then check freshness
+
+### Start both reviewers
+
+Start them now, in the turn your command started, before the preflight or any
+other step that could end the turn: the app allows these starts only in a turn
+the user's own words started (the plugin README's "Reviewing a work item" says
+why that means now).
+
+1. In one message, call `start_session` twice, once per reviewer, each with
+   `initiation: "user_asked"` (this command is the user's request for them),
+   `context: "fresh"`, `use_worktree: false` (both only read this checkout), a
+   `title`, and:
+
+   - `name`: `correctness-review-<id>` or `cleanup-review-<id>`, where `<id>` is
+     the work item's issue number, or a short slug you choose for a work item
+     with no issue.
+   - `prompt`: `/unnatural-designs-agent-tools:correctness-review-work-item pr-to-follow <work item>`
+     or `/unnatural-designs-agent-tools:cleanup-review-work-item pr-to-follow <work item>`.
+     The work item is the link the user gave, or their text verbatim, plus every
+     answer or decision the user has given about the work so far, verbatim. Never
+     your paraphrase, plan or summary: the reviewers exist to catch a misreading,
+     and your words would carry it over. Both reviewers get the same handoff.
+   - `background` (80+ characters): the repo's conventions, and that the user
+     decides disagreements. Leave out the work and your approach.
+
+   If the app refuses a start, propose that session with
+   `initiation: "own_initiative"` and the same `prompt` and `background`, and
+   tell the user in one line the app's reason and that they need to start it
+   from the card.
+2. Each reviewer runs its plugin and skill checks, then waits. Everything else
+   reaches both by `SendMessage` (their `local_…` ids): step 1.6's context, then
+   step 3.1's PR. A reviewer still waiting as a card gets each message once the
+   user starts it. Their turns before Round 1 end with no `VERDICT:` line; when
+   one of them continues you, carry on where you were. A `preflight` finding
+   from a reviewer's first turn names the same plugin checkout as your own
+   preflight: handle it there, not in step 4.
+
+### Freshness preflight
 
 Before you read the work item or any code, run:
 
@@ -46,14 +86,27 @@ It prints JSON with a `status` per check (`ok`, `stale` or `unverified`), a
 - **`user`**: stop, and tell the user the `detail` and the `action`. Never pull
   the plugin's checkout yourself: it's the user's live install.
 
+**A stale `plugin` or `skill` check ends this run**, since this session and both
+reviewers loaded the stale skill text:
+
+1. Tell the user each stale check that isn't `implementer`-owned, with its
+   `detail`, and its fix: for `plugin`, the pull its `action` names. Leave the
+   `implementer`-owned ones to the next run's preflight.
+2. Once they say it's done (there's nothing to do if only `skill` is stale),
+   confirm a stale `plugin` with `--check plugin`; this session's `skill` check
+   stays stale, which is why the run ends. Then tell them to run the command
+   again in a new session.
+3. `SendMessage` both reviewers that the run has ended, so they stop
+   (`dismiss_task` one still waiting as a card). Do no further work here.
+
 An `unverified` check doesn't stop the run: say so in one line, and name it in
 the PR body's validation notes.
 
 Go past a stale check only when the user has accepted that named check in this
 conversation, for example while testing an unmerged change to these skills from
-the plugin's checkout. Quote their words in both reviewers' handoff (step 3.1),
-naming the checks, so the reviewers can go past them too, and record the
-override in the PR body's validation notes.
+the plugin's checkout. Quote their words to both reviewers in step 1.6's
+message, naming the checks, so the reviewers can go past them too, and record
+the override in the PR body's validation notes.
 
 **Devcontainer recheck.** Wherever this skill says to validate, start with
 this, after your last edit (the plugin README's "Freshness preflight" says why):
@@ -63,7 +116,8 @@ python3 "${CLAUDE_PLUGIN_ROOT}/scripts/freshness_preflight.py" --role implemente
 ```
 
 If it's stale, run its `action`, then validate in the rebuilt container. Rebuild
-only while no reviewer's turn is running; if one is, wait for its verdict first.
+only while no reviewer is running a round (its turns before Round 1 don't use
+the container); if one is, wait for its verdict first.
 
 ## 1. Understand the work before touching code
 
@@ -71,7 +125,7 @@ only while no reviewer's turn is running; if one is, wait for its verdict first.
    comments). Read the code it touches.
 2. Check the work item's claims with a subagent (the `Agent` tool,
    `general-purpose`, `model: "sonnet"`, not a fork), so the check isn't anchored
-   on your reading. Its prompt holds the work item as step 3.1 defines it,
+   on your reading. Its prompt holds the work item as step 0 defines it,
    verbatim, and these instructions, with no reading, plan or hypothesis of yours.
    Have it:
    - only read: no edits, commits, pushes or PR comments;
@@ -81,10 +135,9 @@ only while no reviewer's turn is running; if one is, wait for its verdict first.
      `file:line`, or a command and its output. A verdict without evidence counts
      as unverified.
 
-   It runs in the background. Don't end your turn until its report arrives:
-   keep working on step 1.1 meanwhile. A turn its report starts is one the app
-   may refuse step 3.1's start from. Keep the report verbatim; step 3.1 passes it
-   to both reviewers.
+   It runs in the background: keep working on step 1.1 meanwhile, and wait for
+   its report before step 1.4, which uses it. Keep the report verbatim; step 1.6
+   passes it to both reviewers.
 3. State, briefly: what you'll change, where, how you'll test it, and what's out
    of scope.
 4. List every ambiguity that would change *what* gets built — conflicting
@@ -96,6 +149,12 @@ only while no reviewer's turn is running; if one is, wait for its verdict first.
 5. If any remain, **stop and ask** — end the turn with the questions and implement
    nothing. The user's answers become part of the work item. If none remain, say
    so in one line and continue.
+6. `SendMessage` both reviewers the same context, before any implementation:
+   - a line `Claim check:` and step 1.2's report, verbatim;
+   - step 0's preflight report, with the user's words accepting any stale check,
+     quoted;
+   - every answer or decision the user has given since step 0's starts, step
+     1.5's answers included, verbatim. Never your paraphrase or plan.
 
 ## 2. Implement and open the PR
 
@@ -109,31 +168,10 @@ only while no reviewer's turn is running; if one is, wait for its verdict first.
 3. Commit (signed, per the repo's rules), push, and open a PR whose body links the
    work item and says how it was validated. Note the PR number.
 
-## 3. Start both reviewers, then the CI monitor
+## 3. Hand the PR to the reviewers, then the CI monitor
 
-Start the reviewers before the monitor: turning on Auto-fix sends an automated
-notice into the turn, after which the app has refused `user_asked` starts.
-
-1. In one message, call `start_session` twice, once per reviewer, each with
-   `initiation: "user_asked"` (this command is the user's request for them),
-   `context: "fresh"`, `use_worktree: false` (both only read this checkout), a
-   `title`, and:
-
-   - `name`: `correctness-review-pr-<number>` or `cleanup-review-pr-<number>`.
-   - `prompt`: `/unnatural-designs-agent-tools:correctness-review-work-item <number> <work item>`
-     or `/unnatural-designs-agent-tools:cleanup-review-work-item <number> <work item>`.
-     The work item is the link the user gave, or their text verbatim, plus every
-     answer or decision the user has given about the work so far, verbatim. Never
-     your paraphrase, plan or summary: the reviewers exist to catch a misreading,
-     and your words would carry it over. After it, a line `Claim check:` and step
-     1.2's report, verbatim. Both reviewers get the same handoff.
-   - `background` (80+ characters): the repo's conventions, and that the user
-     decides disagreements. Leave out the work and your approach.
-
-   If the app refuses a start, propose that session with
-   `initiation: "own_initiative"` and the same `prompt` and `background`, and
-   tell the user in one line the app's reason and that they need to start it
-   from the card.
+1. `SendMessage` both reviewers the PR number and its head SHA, plus any user
+   decision since step 1.6's message, verbatim. That starts their Round 1.
 2. Turn on the app's CI monitor so failures wake you: `mcp__ccd_pr__set_monitor`
    with `auto_fix: true` and the PR's URL. If the call is denied, tell the user in
    one line that CI failures won't wake you until they turn on Auto-fix in the PR
@@ -142,11 +180,13 @@ notice into the turn, after which the app has refused `user_asked` starts.
    reviewer as a `general-purpose` subagent whose prompt says it runs as a
    subagent, gives its skill file
    (`${CLAUDE_PLUGIN_ROOT}/skills/<name>/SKILL.md`) to read and follow, and
-   gives the arguments the session `prompt` above would. Run the correctness
-   reviewer through its Round 1 first, then the cleanup reviewer, which runs
-   `/simplify` itself in a worktree it adds outside the main checkout. Later
-   rounds continue each with `SendMessage`; a subagent's reply is its final
-   message. Then go to step 4.
+   gives as arguments the PR number, then the work item as step 0 defines it
+   (with every user decision since, and the user's words accepting any stale
+   check, verbatim), then a line `Claim check:` and step 1.2's report, verbatim.
+   Run the correctness reviewer through its Round 1 first, then the cleanup
+   reviewer, which runs `/simplify` itself in a worktree it adds outside the
+   main checkout. Later rounds continue each with `SendMessage`; a subagent's
+   reply is its final message. Then go to step 4.
 
 Then end your turn. The app continues you when a reviewer finishes or CI fails;
 don't poll. If the app stops continuing you (it holds notes after many in a row),
@@ -172,8 +212,8 @@ characters), handle what woke you, then check step 5's condition:
   (GraphQL `pullRequest.reviewThreads`). `SendMessage` the cleanup reviewer that
   the correctness reviewer's Round 1 has ended, with the PR head SHA and the
   correctness thread ids. That message isn't a round. Fix nothing yet.
-- **A reviewer's turn ended with no `VERDICT:` line** (it's waiting on its own
-  subagent). That isn't a verdict: wait.
+- **A reviewer's turn ended with no `VERDICT:` line** (a turn before its Round 1,
+  or it's waiting on its own subagent). That isn't a verdict: wait.
 - **The cleanup reviewer's turn ended with `Not posted yet`.** That isn't its
   Round 1 verdict. If you've already sent it the Round 1 message, send it again;
   otherwise wait.
