@@ -116,7 +116,7 @@ class Suite:
     cwd: Path = REPO_ROOT
 
 
-HOMEBREW_IMAGE_DIR = REPO_ROOT / "roles" / "homebrew" / "molecule"
+HOMEBREW_IMAGE_DIR = image_tag.DOCKERFILE.parent
 
 
 def published_homebrew_image() -> str | None:

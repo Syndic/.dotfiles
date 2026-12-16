@@ -21,9 +21,9 @@ def _no_image_env(monkeypatch):
 def dockerfile(tmp_path, monkeypatch):
     """Point HOMEBREW_IMAGE_DIR at a tmp dir holding a Dockerfile; returns its tag."""
     monkeypatch.setattr(tests_run, "HOMEBREW_IMAGE_DIR", tmp_path)
-    tmp_path.joinpath("Dockerfile").write_text("FROM scratch\n")
-    # sha256 of "FROM scratch\n"
-    return "dockerfile-bb57c7da220a"
+    path = tmp_path / "Dockerfile"
+    path.write_text("FROM scratch\n")
+    return tests_run.image_tag.tag(path)
 
 
 # published_homebrew_image ----------------------------------------------------
