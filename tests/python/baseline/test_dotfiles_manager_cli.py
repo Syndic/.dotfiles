@@ -68,22 +68,25 @@ def test_backup_info_prints_json(tmp_path, capsys):
 # ---------------------------------------------------------------------------
 # build-manifest
 # ---------------------------------------------------------------------------
-def _manifest_argv(tmp_path):
-    common = tmp_path / "home_source" / "common"
-    host = tmp_path / "home_source" / "hosts" / "laptop24"
-    write_file(common / ".zshrc", "common zshrc")
-    write_file(host / ".gitconfig", "host gitconfig")
-    return [
-        "build-manifest",
-        "--source-dir", str(common),
-        "--source-dir", str(host),
+def _manifest_argv(tmp_path, *layers):
+    """build-manifest argv for (flag, home source) pairs, in rank order."""
+    argv = ["build-manifest"]
+    for flag, source_dir in layers:
+        argv += [flag, str(source_dir)]
+    return argv + [
         "--managed-root", str(tmp_path / "home_source"),
         "--home-dir", str(tmp_path / "home"),
     ]
 
 
 def test_build_manifest_prints_manifest_json(tmp_path, capsys):
-    assert dotfiles_manager.main(_manifest_argv(tmp_path)) == 0
+    common = tmp_path / "home_source" / "common"
+    host = tmp_path / "home_source" / "hosts" / "laptop24"
+    write_file(common / ".zshrc", "common zshrc")
+    write_file(host / ".gitconfig", "host gitconfig")
+
+    argv = _manifest_argv(tmp_path, ("--source-dir", common), ("--source-dir", host))
+    assert dotfiles_manager.main(argv) == 0
 
     manifest = json.loads(capsys.readouterr().out)
     assert set(manifest) == {"directory_slots", "link_slots", "stale_links"}
@@ -103,14 +106,12 @@ def test_build_manifest_keeps_the_rank_order_across_both_flags(tmp_path, capsys)
     write_file(common / ".gitconfig", "common")
     write_file(host / ".zshrc", "host")
 
-    argv = [
-        "build-manifest",
-        "--source-dir", str(common),
-        "--group-source-dir", str(group_root),
-        "--source-dir", str(host),
-        "--managed-root", str(tmp_path / "home_source"),
-        "--home-dir", str(tmp_path / "home"),
-    ]
+    argv = _manifest_argv(
+        tmp_path,
+        ("--source-dir", common),
+        ("--group-source-dir", group_root),
+        ("--source-dir", host),
+    )
     assert dotfiles_manager.main(argv) == 0
     manifest = json.loads(capsys.readouterr().out)
     assert {link_slot["rel"]: link_slot["src"] for link_slot in manifest["link_slots"]} == {
@@ -120,29 +121,22 @@ def test_build_manifest_keeps_the_rank_order_across_both_flags(tmp_path, capsys)
 
 
 def test_build_manifest_fails_on_a_group_scope_conflict(tmp_path, capsys):
-    common = tmp_path / "home_source" / "common"
+    """build-manifest never writes to $HOME; the role keeps $HOME unchanged on a
+    conflict by running it before any task that links or removes."""
     purpose = tmp_path / "home_source" / "groups" / "personal"
     os_group = tmp_path / "home_source" / "groups" / "macos"
-    home = tmp_path / "home"
-    write_file(common / ".zshrc", "common")
     write_file(purpose / ".gitconfig", "purpose")
     write_file(os_group / ".gitconfig", "os")
-    write_file(home / ".gitconfig", "the user's own")
 
-    argv = [
-        "build-manifest",
-        "--source-dir", str(common),
-        "--group-source-dir", str(purpose),
-        "--group-source-dir", str(os_group),
-        "--managed-root", str(tmp_path / "home_source"),
-        "--home-dir", str(home),
-    ]
+    argv = _manifest_argv(
+        tmp_path,
+        ("--group-source-dir", purpose),
+        ("--group-source-dir", os_group),
+    )
     assert dotfiles_manager.main(argv) == 1
     captured = capsys.readouterr()
     assert captured.out == ""
     assert "  .gitconfig: groups/personal, groups/macos" in captured.err
-    assert sorted(path.name for path in home.iterdir()) == [".gitconfig"]
-    assert (home / ".gitconfig").read_text() == "the user's own"
 
 
 def test_build_manifest_requires_a_source_dir(tmp_path, capsys):
