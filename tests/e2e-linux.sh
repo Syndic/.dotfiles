@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # End-to-end Linux test: runs install.sh → phase2.py → Ansible playbook
 # inside a fresh Debian container, using THIS local checkout as the source
-# repo. The CI workflow at .github/workflows/e2e-linux.yml is a thin wrapper
-# that just invokes this script.
+# repo. .github/workflows/e2e-linux.yml runs this same script in CI; when it
+# runs there is in CLAUDE.md "CI".
 #
 # Requirements:
 #   - A reachable Docker daemon (Docker Desktop or Colima on macOS works).
@@ -11,9 +11,8 @@
 #   E2E_IMAGE  base image (default: debian:stable)
 #   E2E_HOST   host profile to install (default: devbox)
 #
-# This test is intentionally slow — it does a real Homebrew (Linuxbrew)
-# install, a real `brew install ansible`, and a real playbook run. Expect
-# several minutes on first invocation.
+# It does a real Homebrew (Linuxbrew) install, a real `brew install ansible`,
+# and a real playbook run; CLAUDE.md "Tests" has the runtime.
 #
 # The companion harness tests/e2e-roundtrip-linux.sh runs install ↔
 # uninstall ↔ install ↔ uninstall to catch regressions where the uninstall

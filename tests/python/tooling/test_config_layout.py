@@ -1444,3 +1444,39 @@ def test_lock_workflow_regenerates_only_the_locks_whose_source_changed() -> None
         assert len(gated) == len(markers), f"expected one step per marker for {key}: {gated}"
         for step in gated:
             assert step.get("if") == f"fromJSON(steps.changed.outputs.result).{key}", step
+
+
+def test_e2e_roundtrip_always_reports_and_gates_its_work_in_steps() -> None:
+    """e2e-roundtrip is a required check: it must report on every PR, and nothing may let it
+    pass without running the gate. See CLAUDE.md "CI"."""
+    workflow = load_yaml(".github/workflows/e2e-linux.yml")
+    triggers = workflow[True]  # PyYAML reads the `on:` key as a boolean
+    assert set(triggers) == {"pull_request", "workflow_dispatch"}
+    # `types:` too: leaving out, say, `synchronize` means no report for a new push.
+    filters = {"paths", "paths-ignore", "branches", "branches-ignore", "types"}
+    assert not filters & set(triggers["pull_request"] or {}), "a filtered trigger never reports"
+    assert workflow["concurrency"]["cancel-in-progress"] is True
+    assert "github.event.pull_request.number" in workflow["concurrency"]["group"]
+
+    job = workflow["jobs"]["e2e-roundtrip"]
+    # A job-level `if:` skips the job, and a skipped required check counts as passed.
+    assert "if" not in job and "continue-on-error" not in job
+    steps = job["steps"]
+    gate_index = next(i for i, step in enumerate(steps) if step.get("id") == "gate")
+    gate = steps[gate_index]
+    assert shlex.split(gate["run"])[:4] == ["python3", "tools/changed_paths_gate.py", "--output", "run"]
+    assert "continue-on-error" not in gate and "if" not in gate
+    checkout = next(step for step in steps[:gate_index] if step.get("uses", "").startswith("actions/checkout@"))
+    assert checkout["with"]["fetch-depth"] == 0, "the gate diffs against the PR base"
+    after = steps[gate_index + 1:]
+    assert after, "nothing after the gate"
+    for step in after:
+        assert step.get("if") == "steps.gate.outputs.run == 'true'", step
+        assert "continue-on-error" not in step, step
+
+
+def test_e2e_install_only_job_stays_manual() -> None:
+    """The round-trip runs the same install first, so requiring both adds a runner and no
+    coverage. See CLAUDE.md "CI"."""
+    e2e = load_yaml(".github/workflows/e2e-linux.yml")["jobs"]["e2e"]
+    assert e2e["if"] == "github.event_name == 'workflow_dispatch'"

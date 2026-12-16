@@ -1,23 +1,25 @@
 ---
-# End-to-end Linux tests.
-# Manually-triggered only (workflow_dispatch). Each job is a thin wrapper
-# around a script under tests/ — same code path runs locally and in CI.
-#
-# Why manual: each run includes a real Linuxbrew install and full playbook,
-# which takes several minutes. The round-trip job additionally re-runs
-# install and a full --all teardown, roughly doubling the runtime. Wire to
-# push/pull_request later if/when the cost is acceptable.
+# End-to-end Linux tests. Each job wraps a script under tests/, so the same code runs locally
+# and in CI. When each job runs, and why, is in CLAUDE.md "CI"; the patterns that make a PR
+# run the round-trip are the gate step's arguments below.
 
 name: e2e-linux
 
+# No paths:/branches: filter: e2e-roundtrip is a required check, so it must report on every PR.
 on:
+  pull_request:
   workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
 
 jobs:
   e2e:
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -25,10 +27,27 @@ jobs:
       - name: Run end-to-end Linux test (install only)
         run: ./tests/e2e-linux.sh
 
+  # Required check: no job-level `if:` and no continue-on-error (either can make it pass
+  # without running). Every step after the gate is conditioned on it instead.
   e2e-roundtrip:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Run end-to-end Linux test (install ↔ uninstall round-trip)
+        with:
+          # The gate diffs against the PR base.
+          fetch-depth: 0
+      - id: gate
+        name: Check whether this change touches anything the round-trip exercises
+        # ascii_art/ is left out: the bootstrap displays it, but the round-trip asserts nothing
+        # about it, and tests/python/baseline/test_display_kilobyte.py covers the display.
+        run: >-
+          python3 tools/changed_paths_gate.py --output run
+          group_vars/ host_vars/ roles/ brewfiles/ home_source/
+          '*.py' '*.sh' '*.yml' '*.cfg'
+          unnatural-designs-agent-tools/.claude-plugin/
+          'tests/e2e*' 'tests/e2e*/**' tests/lib/
+          .github/workflows/e2e-linux.yml tools/changed_paths_gate.py
+      - if: steps.gate.outputs.run == 'true'
+        name: Run end-to-end Linux test (install ↔ uninstall round-trip)
         run: ./tests/e2e-roundtrip-linux.sh
