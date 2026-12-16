@@ -7,9 +7,16 @@ import json
 import os
 import sys
 from pathlib import Path
-from typing import Dict, Iterable, List, Optional, Sequence, Tuple
+from typing import Dict, Iterable, List, NamedTuple, Optional, Sequence, Tuple
 
 GROUP_SCOPES_ADR = "docs/adr/0001-group-scopes-are-unranked-peers.md"
+
+
+class SourceLayer(NamedTuple):
+    """One scope's home source, and whether that scope is a group scope."""
+
+    path: Path
+    is_group: bool = False
 
 
 def find_nested_dotfiles_dirs(source_root: Path) -> List[Path]:
@@ -344,29 +351,27 @@ def assert_no_group_scope_conflicts(
 
 
 def build_source_manifest(
-    source_dirs: Sequence[Path],
+    source_layers: Sequence[SourceLayer],
     managed_root_dir: Path,
     home_dir: Path,
-    group_source_dirs: Sequence[Path] = (),
 ) -> Dict[str, List[Dict[str, str]]]:
     """Build the effective directory-slot/link-slot plan for the scopes' home sources.
 
-    `source_dirs` is every home source in rank order: common first, then the
+    `source_layers` is every home source in rank order: common first, then the
     group scopes', then the host's last. A later one overrides an earlier one
-    at the same relative path. `group_source_dirs` names which of them belong
-    to group scopes; those are unranked peers, so any path two of them supply
-    raises ValueError before anything is merged (see GROUP_SCOPES_ADR).
+    at the same relative path. Group scopes are unranked peers, so any path two
+    of them supply raises ValueError before anything is merged (see
+    GROUP_SCOPES_ADR).
     """
+    source_dirs = [layer.path for layer in source_layers]
     for source_dir in source_dirs:
         assert_no_nested_dotfiles_dirs(source_dir)
         assert_no_symlinks_in_source(source_dir)
 
-    stray_group_dirs = [str(path) for path in group_source_dirs if path not in source_dirs]
-    if stray_group_dirs:
-        raise ValueError(
-            "Group home sources missing from source_dirs: " + ", ".join(stray_group_dirs)
-        )
-    assert_no_group_scope_conflicts(group_source_dirs, managed_root_dir)
+    assert_no_group_scope_conflicts(
+        [layer.path for layer in source_layers if layer.is_group],
+        managed_root_dir,
+    )
 
     resolved_managed_root_dir = managed_root_dir.resolve(strict=False)
     merged_entries = {}  # type: Dict[str, Dict[str, str]]
@@ -450,7 +455,7 @@ def _build_parser() -> argparse.ArgumentParser:
     # Both flags append to one list, so the scopes' rank order survives.
     manifest_parser.add_argument(
         "--source-dir",
-        type=lambda text: (Path(text), False),
+        type=lambda text: SourceLayer(Path(text)),
         action="append",
         dest="source_layers",
         help="a ranked scope's home source (common or host); pass every home source "
@@ -458,7 +463,7 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     manifest_parser.add_argument(
         "--group-source-dir",
-        type=lambda text: (Path(text), True),
+        type=lambda text: SourceLayer(Path(text), is_group=True),
         action="append",
         dest="source_layers",
         help="a group scope's home source, in its place in the rank order. Group scopes "
@@ -492,16 +497,15 @@ def _run_backup_info(target_path: Path) -> int:
 
 
 def _run_build_manifest(
-    source_layers: Sequence[Tuple[Path, bool]],
+    source_layers: Sequence[SourceLayer],
     managed_root: Path,
     home_dir: Path,
 ) -> int:
     try:
         manifest = build_source_manifest(
-            source_dirs=[path for path, _ in source_layers],
+            source_layers=source_layers,
             managed_root_dir=managed_root,
             home_dir=home_dir,
-            group_source_dirs=[path for path, is_group in source_layers if is_group],
         )
     except ValueError as exc:
         print(exc, file=sys.stderr)

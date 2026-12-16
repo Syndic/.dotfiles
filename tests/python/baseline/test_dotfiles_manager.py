@@ -1,9 +1,11 @@
 import os
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
 from dotfiles_manager import (
+    SourceLayer,
     assert_no_nested_dotfiles_dirs,
     assert_no_symlinks_in_source,
     backup_path_info,
@@ -106,51 +108,66 @@ def test_build_source_manifest_rejects_symlink_in_source(tmp_path: Path) -> None
 
     with pytest.raises(ValueError, match="contains symlinks"):
         build_source_manifest(
-            source_dirs=[common_root, host_root],
+            source_layers=[SourceLayer(common_root), SourceLayer(host_root)],
             managed_root_dir=tmp_path / "home_source",
             home_dir=home_dir,
         )
 
 
-def test_build_source_manifest_layers_common_groups_host(tmp_path: Path) -> None:
+@pytest.fixture
+def scopes(tmp_path: Path) -> SimpleNamespace:
+    home_source = tmp_path / "home_source"
+    return SimpleNamespace(
+        home_source=home_source,
+        common=home_source / "common",
+        purpose=home_source / "groups" / "personal",
+        os=home_source / "groups" / "macos",
+        host=home_source / "hosts" / "laptop24",
+        home=tmp_path / "home",
+    )
+
+
+def _build_with_groups(scopes: SimpleNamespace):
+    return build_source_manifest(
+        source_layers=[
+            SourceLayer(scopes.common),
+            SourceLayer(scopes.purpose, is_group=True),
+            SourceLayer(scopes.os, is_group=True),
+            SourceLayer(scopes.host),
+        ],
+        managed_root_dir=scopes.home_source,
+        home_dir=scopes.home,
+    )
+
+
+def test_build_source_manifest_layers_common_groups_host(scopes: SimpleNamespace) -> None:
     """Host outranks the group scopes, which outrank common; the group scopes
     sit between them in the rank order without overriding each other."""
-    common_root = tmp_path / "home_source" / "common"
-    group_purpose_root = tmp_path / "home_source" / "groups" / "personal"
-    group_os_root = tmp_path / "home_source" / "groups" / "macos"
-    host_root = tmp_path / "home_source" / "hosts" / "laptop24"
-    home_dir = tmp_path / "home"
-
     # common-only entry, plus values a group and the host override.
-    write_file(common_root / ".zshrc", "common zshrc")
-    write_file(common_root / ".config" / "group-wins.conf", "common")
-    write_file(common_root / ".config" / "host-wins.conf", "common")
+    write_file(scopes.common / ".zshrc", "common zshrc")
+    write_file(scopes.common / ".config" / "group-wins.conf", "common")
+    write_file(scopes.common / ".config" / "host-wins.conf", "common")
     # Each group adds its own file; one group overrides common.
-    write_file(group_purpose_root / ".config" / "purpose-only.conf", "purpose only")
-    write_file(group_purpose_root / ".config" / "group-wins.conf", "purpose")
-    write_file(group_os_root / ".config" / "os-only.conf", "os only")
-    write_file(group_os_root / ".config" / "host-wins.conf", "os")
+    write_file(scopes.purpose / ".config" / "purpose-only.conf", "purpose only")
+    write_file(scopes.purpose / ".config" / "group-wins.conf", "purpose")
+    write_file(scopes.os / ".config" / "os-only.conf", "os only")
+    write_file(scopes.os / ".config" / "host-wins.conf", "os")
     # The host overrides a value both common and a group supply.
-    write_file(host_root / ".config" / "host-wins.conf", "host")
-    write_file(host_root / ".config" / "host-only.conf", "host only")
+    write_file(scopes.host / ".config" / "host-wins.conf", "host")
+    write_file(scopes.host / ".config" / "host-only.conf", "host only")
 
-    manifest = build_source_manifest(
-        source_dirs=[common_root, group_purpose_root, group_os_root, host_root],
-        managed_root_dir=tmp_path / "home_source",
-        home_dir=home_dir,
-        group_source_dirs=[group_purpose_root, group_os_root],
-    )
+    manifest = _build_with_groups(scopes)
 
     assert [entry["rel"] for entry in manifest["directory_slots"]] == [".config"]
 
     rel_to_src = {entry["rel"]: entry["src"] for entry in manifest["link_slots"]}
     assert rel_to_src == {
-        ".zshrc": str(common_root / ".zshrc"),
-        ".config/purpose-only.conf": str(group_purpose_root / ".config" / "purpose-only.conf"),
-        ".config/os-only.conf": str(group_os_root / ".config" / "os-only.conf"),
-        ".config/host-only.conf": str(host_root / ".config" / "host-only.conf"),
-        ".config/group-wins.conf": str(group_purpose_root / ".config" / "group-wins.conf"),
-        ".config/host-wins.conf": str(host_root / ".config" / "host-wins.conf"),
+        ".zshrc": str(scopes.common / ".zshrc"),
+        ".config/purpose-only.conf": str(scopes.purpose / ".config" / "purpose-only.conf"),
+        ".config/os-only.conf": str(scopes.os / ".config" / "os-only.conf"),
+        ".config/host-only.conf": str(scopes.host / ".config" / "host-only.conf"),
+        ".config/group-wins.conf": str(scopes.purpose / ".config" / "group-wins.conf"),
+        ".config/host-wins.conf": str(scopes.host / ".config" / "host-wins.conf"),
     }
 
     # managed_targets enumerates every home source's candidate, in rank order.
@@ -158,123 +175,76 @@ def test_build_source_manifest_layers_common_groups_host(tmp_path: Path) -> None
         entry for entry in manifest["link_slots"] if entry["rel"] == ".config/host-wins.conf"
     )
     assert host_wins["managed_targets"] == [
-        str(common_root / ".config" / "host-wins.conf"),
-        str(group_purpose_root / ".config" / "host-wins.conf"),
-        str(group_os_root / ".config" / "host-wins.conf"),
-        str(host_root / ".config" / "host-wins.conf"),
+        str(scopes.common / ".config" / "host-wins.conf"),
+        str(scopes.purpose / ".config" / "host-wins.conf"),
+        str(scopes.os / ".config" / "host-wins.conf"),
+        str(scopes.host / ".config" / "host-wins.conf"),
     ]
     assert manifest["stale_links"] == []
 
 
-def _group_scope_roots(tmp_path: Path):
-    home_source = tmp_path / "home_source"
-    return (
-        home_source,
-        home_source / "common",
-        home_source / "groups" / "personal",
-        home_source / "groups" / "macos",
-        home_source / "hosts" / "laptop24",
-    )
-
-
-def _build_with_groups(tmp_path: Path, *roots: Path):
-    home_source, common_root, purpose_root, os_root, host_root = roots
-    return build_source_manifest(
-        source_dirs=[common_root, purpose_root, os_root, host_root],
-        managed_root_dir=home_source,
-        home_dir=tmp_path / "home",
-        group_source_dirs=[purpose_root, os_root],
-    )
-
-
-def test_two_group_scopes_supplying_one_file_is_an_error(tmp_path: Path) -> None:
-    roots = _group_scope_roots(tmp_path)
-    _, _, purpose_root, os_root, _ = roots
-    write_file(purpose_root / ".config" / "shared.conf", "purpose")
-    write_file(os_root / ".config" / "shared.conf", "os")
+@pytest.mark.parametrize(
+    ("files", "conflicts"),
+    [
+        pytest.param(
+            ["groups/personal/.config/shared.conf", "groups/macos/.config/shared.conf"],
+            [".config/shared.conf"],
+            id="same-file",
+        ),
+        # Only the path where the file and the directory meet; what's inside
+        # the directory collides with nothing.
+        pytest.param(
+            ["groups/personal/.config/tool", "groups/macos/.config/tool/settings.toml"],
+            [".config/tool"],
+            id="file-against-directory",
+        ),
+        pytest.param(
+            ["groups/personal/.gitconfig", "groups/macos/.gitconfig", "hosts/laptop24/.gitconfig"],
+            [".gitconfig"],
+            id="host-does-not-settle-it",
+        ),
+        pytest.param(
+            [
+                "groups/personal/.gitconfig",
+                "groups/macos/.gitconfig",
+                "groups/personal/.zshrc",
+                "groups/macos/.zshrc",
+            ],
+            [".gitconfig", ".zshrc"],
+            id="all-reported",
+        ),
+    ],
+)
+def test_group_scope_conflicts_are_errors(scopes: SimpleNamespace, files, conflicts) -> None:
+    for rel in files:
+        write_file(scopes.home_source / rel)
 
     with pytest.raises(ValueError) as exc:
-        _build_with_groups(tmp_path, *roots)
+        _build_with_groups(scopes)
 
     message = str(exc.value)
     assert "unranked peers" in message
     assert "docs/adr/0001-group-scopes-are-unranked-peers.md" in message
-    # The path, and each group scope by its home source.
-    assert "  .config/shared.conf: groups/personal, groups/macos" in message
+    # Each conflicting path, with each group scope by its home source.
+    assert [line for line in message.splitlines() if line.startswith("  ")] == [
+        "  " + rel + ": groups/personal, groups/macos" for rel in conflicts
+    ]
 
 
-def test_group_file_against_group_directory_is_an_error(tmp_path: Path) -> None:
-    roots = _group_scope_roots(tmp_path)
-    _, _, purpose_root, os_root, _ = roots
-    write_file(purpose_root / ".config" / "tool", "a file")
-    write_file(os_root / ".config" / "tool" / "settings.toml", "inside a directory")
+def test_group_scopes_sharing_a_directory_merge(scopes: SimpleNamespace) -> None:
+    write_file(scopes.purpose / ".config" / "tool" / "purpose.toml", "purpose")
+    write_file(scopes.os / ".config" / "tool" / "os.toml", "os")
 
-    with pytest.raises(ValueError) as exc:
-        _build_with_groups(tmp_path, *roots)
-
-    # Only the path where the file and the directory meet; what's inside the
-    # directory collides with nothing.
-    lines = str(exc.value).splitlines()
-    assert "  .config/tool: groups/personal, groups/macos" in lines
-    assert not any("settings.toml" in line for line in lines)
-
-
-def test_group_scopes_sharing_a_directory_merge(tmp_path: Path) -> None:
-    roots = _group_scope_roots(tmp_path)
-    _, _, purpose_root, os_root, _ = roots
-    write_file(purpose_root / ".config" / "tool" / "purpose.toml", "purpose")
-    write_file(os_root / ".config" / "tool" / "os.toml", "os")
-
-    manifest = _build_with_groups(tmp_path, *roots)
+    manifest = _build_with_groups(scopes)
 
     assert [entry["rel"] for entry in manifest["directory_slots"]] == [
         ".config",
         ".config/tool",
     ]
     assert {entry["rel"]: entry["src"] for entry in manifest["link_slots"]} == {
-        ".config/tool/purpose.toml": str(purpose_root / ".config" / "tool" / "purpose.toml"),
-        ".config/tool/os.toml": str(os_root / ".config" / "tool" / "os.toml"),
+        ".config/tool/purpose.toml": str(scopes.purpose / ".config" / "tool" / "purpose.toml"),
+        ".config/tool/os.toml": str(scopes.os / ".config" / "tool" / "os.toml"),
     }
-
-
-def test_host_entry_does_not_settle_a_group_scope_conflict(tmp_path: Path) -> None:
-    roots = _group_scope_roots(tmp_path)
-    _, _, purpose_root, os_root, host_root = roots
-    write_file(purpose_root / ".gitconfig", "purpose")
-    write_file(os_root / ".gitconfig", "os")
-    write_file(host_root / ".gitconfig", "host")
-
-    with pytest.raises(ValueError, match=r"\.gitconfig: groups/personal, groups/macos"):
-        _build_with_groups(tmp_path, *roots)
-
-
-def test_group_scope_conflicts_are_all_reported(tmp_path: Path) -> None:
-    roots = _group_scope_roots(tmp_path)
-    _, _, purpose_root, os_root, _ = roots
-    for rel in (".gitconfig", ".zshrc"):
-        write_file(purpose_root / rel, "purpose")
-        write_file(os_root / rel, "os")
-
-    with pytest.raises(ValueError) as exc:
-        _build_with_groups(tmp_path, *roots)
-
-    lines = str(exc.value).splitlines()
-    assert "  .gitconfig: groups/personal, groups/macos" in lines
-    assert "  .zshrc: groups/personal, groups/macos" in lines
-
-
-def test_group_source_dirs_must_be_among_source_dirs(tmp_path: Path) -> None:
-    common_root = tmp_path / "home_source" / "common"
-    stray_group_root = tmp_path / "home_source" / "groups" / "personal"
-    write_file(common_root / ".zshrc", "common")
-
-    with pytest.raises(ValueError, match="missing from source_dirs"):
-        build_source_manifest(
-            source_dirs=[common_root],
-            managed_root_dir=tmp_path / "home_source",
-            home_dir=tmp_path / "home",
-            group_source_dirs=[stray_group_root],
-        )
 
 
 def test_build_source_manifest_host_file_shadows_common_subtree(tmp_path: Path) -> None:
@@ -286,7 +256,7 @@ def test_build_source_manifest_host_file_shadows_common_subtree(tmp_path: Path) 
     write_file(host_root / ".config" / "nvim", "host file")
 
     manifest = build_source_manifest(
-        source_dirs=[common_root, host_root],
+        source_layers=[SourceLayer(common_root), SourceLayer(host_root)],
         managed_root_dir=tmp_path / "home_source",
         home_dir=home_dir,
     )
@@ -316,7 +286,7 @@ def test_build_source_manifest_host_directory_overrides_common_file(tmp_path: Pa
     write_file(host_root / ".config" / "tool" / "config.toml", "host child")
 
     manifest = build_source_manifest(
-        source_dirs=[common_root, host_root],
+        source_layers=[SourceLayer(common_root), SourceLayer(host_root)],
         managed_root_dir=tmp_path / "home_source",
         home_dir=home_dir,
     )
@@ -395,7 +365,7 @@ def test_build_source_manifest_reports_stale_managed_symlinks(tmp_path: Path) ->
     (home_dir / ".config" / "shared.conf").symlink_to(stray_source)
 
     manifest = build_source_manifest(
-        source_dirs=[common_root, host_root],
+        source_layers=[SourceLayer(common_root), SourceLayer(host_root)],
         managed_root_dir=tmp_path / "home_source",
         home_dir=home_dir,
     )
@@ -422,7 +392,7 @@ def test_stale_symlink_to_unexpected_managed_repo_path_is_still_managed(tmp_path
     (home_dir / ".zshrc").symlink_to(repo_root / "README.md")
 
     manifest = build_source_manifest(
-        source_dirs=[common_root, host_root],
+        source_layers=[SourceLayer(common_root), SourceLayer(host_root)],
         managed_root_dir=repo_root,
         home_dir=home_dir,
     )
