@@ -18,16 +18,12 @@ def _no_image_env(monkeypatch):
 
 
 @pytest.fixture
-def tag_script(tmp_path, monkeypatch):
-    """Point HOMEBREW_IMAGE_DIR at a tmp dir; returns a writer for its image-tag.sh."""
+def dockerfile(tmp_path, monkeypatch):
+    """Point HOMEBREW_IMAGE_DIR at a tmp dir holding a Dockerfile; returns its tag."""
     monkeypatch.setattr(tests_run, "HOMEBREW_IMAGE_DIR", tmp_path)
-
-    def write(body: str) -> None:
-        script = tmp_path / "image-tag.sh"
-        script.write_text(f"#!/bin/sh\n{body}\n")
-        script.chmod(0o755)
-
-    return write
+    tmp_path.joinpath("Dockerfile").write_text("FROM scratch\n")
+    # sha256 of "FROM scratch\n"
+    return "dockerfile-bb57c7da220a"
 
 
 # published_homebrew_image ----------------------------------------------------
@@ -37,34 +33,25 @@ def test_published_image_is_none_without_env():
     assert tests_run.published_homebrew_image() is None
 
 
-def test_full_image_override_wins_over_repo(monkeypatch, tag_script):
-    tag_script("exit 1")  # never consulted
+def test_full_image_override_wins_over_repo(monkeypatch, tmp_path):
+    monkeypatch.setattr(tests_run, "HOMEBREW_IMAGE_DIR", tmp_path)  # no Dockerfile: never read
     monkeypatch.setenv("MOLECULE_HOMEBREW_IMAGE", f"  {REPO}:sha-abc123 ")
     monkeypatch.setenv("MOLECULE_HOMEBREW_IMAGE_REPO", REPO)
     assert tests_run.published_homebrew_image() == f"{REPO}:sha-abc123"
 
 
-def test_repo_is_tagged_with_the_tag_script_output(monkeypatch, tag_script):
-    tag_script("echo dockerfile-0123456789ab")
+def test_repo_is_tagged_with_the_dockerfile_tag(monkeypatch, dockerfile):
     monkeypatch.setenv("MOLECULE_HOMEBREW_IMAGE_REPO", REPO)
-    assert tests_run.published_homebrew_image() == f"{REPO}:dockerfile-0123456789ab"
+    assert tests_run.published_homebrew_image() == f"{REPO}:{dockerfile}"
 
 
-def test_blank_override_falls_through_to_repo(monkeypatch, tag_script):
-    tag_script("echo t")
+def test_blank_override_falls_through_to_repo(monkeypatch, dockerfile):
     monkeypatch.setenv("MOLECULE_HOMEBREW_IMAGE", "  ")
     monkeypatch.setenv("MOLECULE_HOMEBREW_IMAGE_REPO", REPO)
-    assert tests_run.published_homebrew_image() == f"{REPO}:t"
+    assert tests_run.published_homebrew_image() == f"{REPO}:{dockerfile}"
 
 
-def test_failing_tag_script_warns_and_builds(monkeypatch, tag_script, capsys):
-    tag_script("exit 3")
-    monkeypatch.setenv("MOLECULE_HOMEBREW_IMAGE_REPO", REPO)
-    assert tests_run.published_homebrew_image() is None
-    assert "can't compute the homebrew image tag" in capsys.readouterr().err
-
-
-def test_missing_tag_script_warns_and_builds(monkeypatch, tmp_path, capsys):
+def test_missing_dockerfile_warns_and_builds(monkeypatch, tmp_path, capsys):
     monkeypatch.setattr(tests_run, "HOMEBREW_IMAGE_DIR", tmp_path)
     monkeypatch.setenv("MOLECULE_HOMEBREW_IMAGE_REPO", REPO)
     assert tests_run.published_homebrew_image() is None
@@ -116,6 +103,52 @@ def test_real_scenarios_parse():
     """Every role's real molecule.yml goes through the parser without raising."""
     for role in tests_run.MOLECULE_ROLES:
         assert all("@sha256:" in i for i in tests_run.molecule_role_images(role))
+
+
+# molecule_role_suites ---------------------------------------------------------
+
+
+def test_each_scenario_is_a_molecule_test_run_in_its_role(fake_repo, tmp_path):
+    fake_repo("apt", "default", DIGEST_REF)
+    fake_repo("apt", "empty_groups", DIGEST_REF)
+    suites = tests_run.molecule_role_suites("apt")
+    assert [(s.name, s.argv, s.cwd, s.prepare) for s in suites] == [
+        ("molecule:apt/default", ["molecule", "test", "-s", "default"], tmp_path / "roles" / "apt", None),
+        ("molecule:apt/empty_groups", ["molecule", "test", "-s", "empty_groups"], tmp_path / "roles" / "apt", None),
+    ]
+
+
+def test_homebrew_scenarios_prepare_the_shared_image(fake_repo):
+    fake_repo("homebrew", "default", "dotfiles-homebrew-molecule:local")
+    fake_repo("homebrew", "gates", "dotfiles-homebrew-molecule:local")
+    preps = {s.prepare for s in tests_run.molecule_role_suites("homebrew")}
+    assert preps == {tests_run.prepare_homebrew_image}
+
+
+def test_real_roles_have_a_suite_per_scenario():
+    for role in tests_run.MOLECULE_ROLES:
+        scenarios = sorted(p.parent.name for p in (tests_run.REPO_ROOT / "roles" / role / "molecule").glob("*/molecule.yml"))
+        assert [s.argv[-1] for s in tests_run.molecule_role_suites(role)] == scenarios
+
+
+# Suite.cwd --------------------------------------------------------------------
+
+_PRINT_CWD = [sys.executable, "-c", "import os; print(os.getcwd())"]
+
+
+def test_suites_run_in_the_repo_root_by_default():
+    assert tests_run.Suite("x", ["true"]).cwd == tests_run.REPO_ROOT
+
+
+def test_single_suite_runs_in_its_cwd(tmp_path, capfd):
+    assert tests_run.run_single_suite(tests_run.Suite("x", _PRINT_CWD, cwd=tmp_path)) == 0
+    assert Path(capfd.readouterr().out.strip()).resolve() == tmp_path.resolve()
+
+
+def test_parallel_suites_run_in_their_cwd(tmp_path):
+    with tests_run.ParallelRunner([tests_run.Suite("x", _PRINT_CWD, cwd=tmp_path)]) as runner:
+        runner.runs[0].proc.wait()
+        assert Path(runner.runs[0].log_path.read_text().strip()).resolve() == tmp_path.resolve()
 
 
 # molecule_roles ---------------------------------------------------------------
