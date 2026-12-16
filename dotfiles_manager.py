@@ -7,7 +7,7 @@ import json
 import os
 import sys
 from pathlib import Path
-from typing import Dict, Iterable, List, NamedTuple, Optional, Sequence, Tuple
+from typing import Dict, Iterable, List, NamedTuple, Optional, Sequence, Set, Tuple
 
 GROUP_SCOPES_ADR = "docs/adr/0001-group-scopes-are-unranked-peers.md"
 
@@ -309,9 +309,16 @@ def find_group_scope_conflicts(
     since directories are only slots that get created; what collides is an
     entry that would be linked (a file) against anything at the same path.
     Each result is (relative path, the group home sources that supply it).
+    A home source named more than once (two group sets resolving to one
+    directory) is counted once: it can't conflict with itself.
     """
     suppliers = {}  # type: Dict[str, List[Tuple[Path, str]]]
+    seen = set()  # type: Set[Path]
     for source_dir in group_source_dirs:
+        resolved = source_dir.resolve(strict=False)
+        if resolved in seen:
+            continue
+        seen.add(resolved)
         for entry in iter_source_entries(source_dir):
             suppliers.setdefault(entry["rel"], []).append((source_dir, entry["type"]))
 

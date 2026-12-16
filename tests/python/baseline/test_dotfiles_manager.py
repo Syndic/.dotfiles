@@ -231,6 +231,23 @@ def test_group_scope_conflicts_are_errors(scopes: SimpleNamespace, files, confli
     ]
 
 
+def test_a_group_home_source_named_twice_does_not_conflict_with_itself(
+    scopes: SimpleNamespace,
+) -> None:
+    write_file(scopes.purpose / ".gitconfig", "purpose")
+
+    manifest = build_source_manifest(
+        source_layers=[
+            SourceLayer(scopes.purpose, is_group=True),
+            SourceLayer(scopes.purpose / ".." / "personal", is_group=True),
+        ],
+        managed_root_dir=scopes.home_source,
+        home_dir=scopes.home,
+    )
+
+    assert [entry["rel"] for entry in manifest["link_slots"]] == [".gitconfig"]
+
+
 def test_group_scopes_sharing_a_directory_merge(scopes: SimpleNamespace) -> None:
     write_file(scopes.purpose / ".config" / "tool" / "purpose.toml", "purpose")
     write_file(scopes.os / ".config" / "tool" / "os.toml", "os")
