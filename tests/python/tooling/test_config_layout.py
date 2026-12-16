@@ -1446,14 +1446,10 @@ def test_lock_workflow_regenerates_only_the_locks_whose_source_changed() -> None
             assert step.get("if") == f"fromJSON(steps.changed.outputs.result).{key}", step
 
 
-def _e2e_workflow() -> dict:
-    return yaml.safe_load((REPO_ROOT / ".github" / "workflows" / "e2e-linux.yml").read_text())
-
-
 def test_e2e_roundtrip_always_reports_and_gates_its_work_in_steps() -> None:
     """e2e-roundtrip is a required check: it must report on every PR, and nothing may let it
     pass without running the gate. See CLAUDE.md "CI"."""
-    workflow = _e2e_workflow()
+    workflow = load_yaml(".github/workflows/e2e-linux.yml")
     triggers = workflow[True]  # PyYAML reads the `on:` key as a boolean
     assert set(triggers) == {"pull_request", "workflow_dispatch"}
     # `types:` too: leaving out, say, `synchronize` means no report for a new push.
@@ -1482,4 +1478,5 @@ def test_e2e_roundtrip_always_reports_and_gates_its_work_in_steps() -> None:
 def test_e2e_install_only_job_stays_manual() -> None:
     """The round-trip runs the same install first, so requiring both adds a runner and no
     coverage. See CLAUDE.md "CI"."""
-    assert _e2e_workflow()["jobs"]["e2e"]["if"] == "github.event_name == 'workflow_dispatch'"
+    e2e = load_yaml(".github/workflows/e2e-linux.yml")["jobs"]["e2e"]
+    assert e2e["if"] == "github.event_name == 'workflow_dispatch'"
