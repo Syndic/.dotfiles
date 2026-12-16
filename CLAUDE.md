@@ -1516,10 +1516,11 @@ leave every Claude Code session failing to load a marketplace that no longer exi
   `host_dotfiles` vars. At the same relative path the host's entry wins
   over a group's, and a group's over common's. Group scopes are unranked
   peers: a path two of them supply fails `build-manifest` before `$HOME`
-  changes, even if the host supplies it too, so the role passes their
-  home sources as `--group-source-dir` (why: ADR 0001,
+  changes, even if the host supplies it too (why: ADR 0001,
   `docs/adr/0001-group-scopes-are-unranked-peers.md`). Directories don't
   collide; a file in one group against anything in another does. The
+  role passes group home sources as `--group-source-dir` so
+  `build-manifest` knows which ones to check against each other. The
   role stat-and-skips absent layers, so a tree with
   only `common/` (today's state) is fine. It must contain **only plain
   files and directories** — no symlinks (they'd be linked as a
