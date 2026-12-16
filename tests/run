@@ -280,7 +280,7 @@ def run_single_suite(suite: Suite) -> int:
     try:
         return subprocess.call(suite.argv, cwd=suite.cwd)
     except OSError as e:
-        print(f"{suite.name}: can't start {suite.argv[0]}: {e}", file=sys.stderr)
+        warn(f"{suite.name}: can't start {suite.argv[0]}: {e}")
         return CANT_START_RC
 
 
