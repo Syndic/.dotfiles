@@ -270,10 +270,18 @@ def pull_images(target_role: str | None) -> int:
 # --------------------------------------------------------------------------- #
 # Single-suite path (no dashboard, exit code propagates)
 # --------------------------------------------------------------------------- #
+# A shell's exit status for a command it can't find or run.
+CANT_START_RC = 127
+
+
 def run_single_suite(suite: Suite) -> int:
     if suite.prepare is not None:
         suite.prepare()
-    return subprocess.call(suite.argv, cwd=suite.cwd)
+    try:
+        return subprocess.call(suite.argv, cwd=suite.cwd)
+    except OSError as e:
+        print(f"{suite.name}: can't start {suite.argv[0]}: {e}", file=sys.stderr)
+        return CANT_START_RC
 
 
 # --------------------------------------------------------------------------- #
@@ -282,10 +290,11 @@ def run_single_suite(suite: Suite) -> int:
 @dataclass(slots=True)
 class SuiteRun:
     """One suite's parallel-run state. `result` is None until the suite
-    exits; once set, it's `(rc, elapsed_seconds)`."""
+    exits; once set, it's `(rc, elapsed_seconds)`. `proc` is None for a suite
+    that couldn't start: the next poll reports it as failed."""
 
     suite: Suite
-    proc: subprocess.Popen
+    proc: subprocess.Popen | None
     log_path: Path
     start_time: float
     result: tuple[int, float] | None = None
@@ -314,9 +323,15 @@ class ParallelRunner:
             # Popen dups the fd into the child; closing the parent handle
             # doesn't disturb the child.
             with open(log, "wb", buffering=0) as f:
-                proc = subprocess.Popen(
-                    s.argv, stdout=f, stderr=subprocess.STDOUT, cwd=s.cwd,
-                )
+                try:
+                    proc = subprocess.Popen(
+                        s.argv, stdout=f, stderr=subprocess.STDOUT, cwd=s.cwd,
+                    )
+                except OSError as e:
+                    # Fail this suite, not the run: raising here would skip
+                    # __exit__ and orphan the suites already started.
+                    f.write(f"can't start {s.argv[0]}: {e}\n".encode())
+                    proc = None
             self.runs.append(SuiteRun(s, proc, log, time.time()))
 
     def __enter__(self) -> Self:
@@ -328,7 +343,7 @@ class ParallelRunner:
 
     def terminate(self) -> None:
         for r in self.runs:
-            if r.proc.poll() is None:
+            if r.proc is not None and r.proc.poll() is None:
                 try:
                     r.proc.terminate()
                 except ProcessLookupError:
@@ -338,7 +353,10 @@ class ParallelRunner:
         """Return any SuiteRuns that have completed since the last call."""
         newly_done = []
         for r in self.runs:
-            if r.result is None and (rc := r.proc.poll()) is not None:
+            if r.result is not None:
+                continue
+            rc = CANT_START_RC if r.proc is None else r.proc.poll()
+            if rc is not None:
                 r.result = (rc, time.time() - r.start_time)
                 newly_done.append(r)
         return newly_done

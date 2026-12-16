@@ -998,10 +998,10 @@ tagged `dotfiles-homebrew-molecule:local`, which every scenario's
   it), and `tests/run` appends the tag from
   `roles/homebrew/molecule/image_tag.py`:
   `dockerfile-<first 12 hex of the Dockerfile's sha256>`. The
-  published image is built + pushed by
-  `.github/workflows/publish-molecule-images.yml` under that same tag (the
-  script run on the runner's `python3`, plus `sha-<short>`) on pushes to `main`
-  that touch the Dockerfile, **plus a monthly `schedule:` rebuild** that
+  published image is built + pushed under that same tag, and under
+  `sha-<short>`, by `.github/workflows/publish-molecule-images.yml` (which
+  computes the tag by running the same script on the runner's `python3`) on
+  pushes to `main` that touch the Dockerfile, **plus a monthly `schedule:` rebuild** that
   bounds base-image staleness so the gates scenario's upgrade path
   doesn't accumulate `brew upgrade` work as the baked formulae drift
   from live upstream. `MOLECULE_HOMEBREW_IMAGE` (a full ref) overrides

@@ -151,6 +151,29 @@ def test_parallel_suites_run_in_their_cwd(tmp_path):
         assert Path(runner.runs[0].log_path.read_text().strip()).resolve() == tmp_path.resolve()
 
 
+# A suite whose command can't start --------------------------------------------
+
+_MISSING = ["dotfiles-tests-run-no-such-command"]
+
+
+def test_single_suite_that_cant_start_fails(capsys):
+    assert tests_run.run_single_suite(tests_run.Suite("x", _MISSING)) == tests_run.CANT_START_RC
+    assert f"x: can't start {_MISSING[0]}" in capsys.readouterr().err
+
+
+def test_parallel_suite_that_cant_start_fails_without_stopping_the_others(capsys):
+    suites = [tests_run.Suite("missing", _MISSING), tests_run.Suite("ok", [sys.executable, "-c", ""])]
+    with tests_run.ParallelRunner(suites) as runner:
+        missing, ok = runner.runs
+        assert missing.proc is None and ok.proc is not None
+        ok.proc.wait()
+        assert {r.name for r in runner.poll()} == {"missing", "ok"}
+        assert missing.result[0] == tests_run.CANT_START_RC and ok.result[0] == 0
+        assert f"can't start {_MISSING[0]}" in missing.log_path.read_text()
+        runner.terminate()  # skips the suite that never started
+        assert tests_run.print_summary(runner) == 1
+
+
 # molecule_roles ---------------------------------------------------------------
 
 
