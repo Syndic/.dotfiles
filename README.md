@@ -83,7 +83,7 @@ load-bearing.
 | `unnatural-designs-agent-tools/` | Claude Code plugin (and its own marketplace) holding personal skills, e.g. `/unnatural-designs-agent-tools:dev-cleanup`. The `claude_code` role registers it in `~/.claude/settings.json`; edits apply at the next Claude Code session. See [`unnatural-designs-agent-tools/README.md`](unnatural-designs-agent-tools/README.md). |
 | `brewfiles/` | Layered Homebrew package lists — `common.Brewfile` (cross-platform) + `groups/<group>.Brewfile` (per `purpose` and `os` group sets; macOS-only entries live in `groups/macos.Brewfile`) + `hosts/<host>.Brewfile`. Used on both macOS and Linuxbrew. |
 | `requirements.yml` | Ansible Galaxy collections (`community.general`, `geerlingguy.mac`) installed by `phase2.py` before the playbook runs. |
-| `home_source/common/`, `home_source/groups/<group>/`, `home_source/hosts/<host>/` | Source tree the `dotfiles` role symlinks into `$HOME`. Layered the same way as the package vars: common → per-group (one per active group set, e.g. `personal`/`macos`) → host. The host's file wins over a group's, and a group's over common's; two groups may not supply the same path ([ADR 0001](docs/adr/0001-group-scopes-are-unranked-peers.md)). |
+| `home_source/common/`, `home_source/groups/<group>/`, `home_source/hosts/<host>/` | Source tree the `dotfiles` role symlinks into `$HOME`. Layered the same way as the package vars: common → per-group (one per active group set, e.g. `personal`/`macos`) → host; see [Add or change a dotfile](#add-or-change-a-dotfile) for which one wins. |
 | `tests/` | bats + pytest unit suites, per-role molecule scenarios, and Linux e2e harnesses (see [`tests/`](tests/)). |
 | `.devcontainer/` | Debian devcontainer with ansible / ansible-lint / molecule / pytest / pre-commit pre-installed. |
 
@@ -99,8 +99,9 @@ machines or only on `macos` machines — use
 `dotfiles` role builds the effective tree from common, the per-group
 directories (one per active group set) and the host's: at the same
 relative path the host's file wins over a group's, and a group's over
-common's. Two groups may not supply the same path; the run stops and
-names it, and you move the file to one group, to common, or to the host
+common's. Two groups may share a directory, but not both supply the
+same file (or a file where the other has a directory): the run stops and
+names the path, and you move it to one group, to common, or to the host
 ([ADR 0001](docs/adr/0001-group-scopes-are-unranked-peers.md)). It backs
 up any conflicting file in `$HOME` to `<name>.backup-N`, then replaces
 it with a symlink into the repo.
