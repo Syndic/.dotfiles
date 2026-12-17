@@ -13,11 +13,11 @@ unchanged.
 
 ## Skills
 
-- **`implement-work-item`**: implements a triaged work item. It runs the freshness preflight
-  first, has a subagent check the work item's claims against the code, then stops to ask about
-  any ambiguity before coding. It opens a PR and iterates with two review sessions, the
-  correctness reviewer and the cleanup reviewer, until both agree, bringing disagreements to
-  the user. Once they agree, it notifies the user with a per-file summary for the merge review.
+- **`implement-work-item`**: implements a triaged work item. It starts two review sessions,
+  the correctness reviewer and the cleanup reviewer, then runs the freshness preflight, has a
+  subagent check the work item's claims against the code, and stops to ask about any ambiguity
+  before coding. It opens a PR, hands it to both reviewers, and iterates with them until both
+  agree, bringing disagreements to the user. Once they agree, it notifies the user with a per-file summary for the merge review.
   It fixes CI failures the PR causes and surfaces unrelated ones to the user rather than fixing
   them in the PR. It never merges; the user does, after their own review.
   User-invoked only (`disable-model-invocation`). It turns on Auto-fix
@@ -42,9 +42,25 @@ unchanged.
 
 ## Reviewing a work item
 
-`implement-work-item` starts both reviewers in the same step, with the same handoff: the work
-item verbatim, the user's decisions about it, and the claim check. Both share the
-implementer's checkout and only read it. Each reviewer ends every turn with a verdict line,
+`implement-work-item` starts both reviewers in the turn the user's `/implement-work-item`
+started, before anything else. The app allows a `user_asked` session start only in a turn the
+user's own message started, and any later turn may instead start from a background command's
+completion notice, a subagent's report or Auto-fix's notice. Both reviewers get the same
+handoff, in three parts:
+
+1. **At start,** `PR to follow` and the work item verbatim, with the user's decisions so far.
+   Each reviewer runs its preflight's plugin and skill checks and waits.
+2. **Once the ambiguity gate passes,** a message with the claim check, the implementer's
+   preflight result and the user's later decisions. Each reviewer writes a `Reading:` of the
+   work item: the scope it expects, and what it will check. Round 1 compares the PR against
+   it.
+3. **Once the PR is open,** a message with its number and head SHA. Each reviewer runs its
+   branch and devcontainer checks, then Round 1.
+
+These "PR to follow" turns end with no verdict line. A reviewer started with a PR number
+instead (the command-line subagent path, which starts reviewers only after the PR, or a manual
+start) runs every check and Round 1 straight away. Session names come from the work item,
+since no PR exists at start. Both reviewers share the implementer's checkout and only read it. Each reviewer ends every turn with a verdict line,
 `VERDICT: AGREE` or `VERDICT: <n> OPEN`. A round is the implementer's dispositions going out
 and both reviewers' verdicts coming back; Round 1 is the reviewers' first pass.
 
@@ -122,8 +138,11 @@ and both reviewers' verdicts coming back; Round 1 is the reviewers' first pass.
 
 ## Freshness preflight
 
-`scripts/freshness_preflight.py` runs on the host as the first step of `implement-work-item`
-and of both reviewer skills, before any code or work item is read. It uses only the standard
+`scripts/freshness_preflight.py` runs on the host before any code or work item is read: in
+`implement-work-item` right after it starts the reviewers, and first in both reviewer skills. A
+reviewer in "PR to follow" mode (see "Reviewing a work item") splits it: the plugin and skill
+checks at start (`--check plugin --check skill`), and the branch and devcontainer checks once
+the PR exists (`--pr <n> --check branch --check devcontainer`). It uses only the standard
 library. It changes nothing: it prints a JSON report, one entry per check, each `ok`, `stale`
 (with the action it calls for) or `unverified` (it couldn't tell, for example offline), and
 each with the `owner` of its fix, `implementer` or `user`. The skills route on the owner:
@@ -135,6 +154,11 @@ each with the `owner` of its fix, `implementer` or `user`. The skills route on t
   the user and has the reviewer run its preflight again. Anything `user`-owned, or that the
   implementer can't explain or fix, goes to the user.
 
+A stale `plugin` or `skill` check at the implementer's preflight ends the run. The reviewers
+loaded the same skill text, and a session's skills refresh only when it runs their command
+again. The implementer tells both reviewers to stop, tells the user what to fix, and has them
+run `/implement-work-item` again in a new session.
+
 An unverified result is named and the run continues. A stale check the user has accepted by
 name, such as while testing an unmerged change to these skills, doesn't stop the run either;
 the implementer quotes the user's words to the reviewers.
@@ -142,9 +166,10 @@ the implementer quotes the user's words to the reviewers.
 - **`branch`.** For the implementer, after a fetch: a branch with commits of its own or
   uncommitted changes is `user`-owned, since whether that work belongs is the user's call; one
   that is only behind `origin/<default>` is `implementer`-owned and fast-forwarded. For a
-  reviewer (`--pr`): local HEAD must be the PR's head, with no local changes. A HEAD that
+  reviewer with `--pr`: local HEAD must be the PR's head, with no local changes. A HEAD that
   differs is `implementer`-owned, since the implementer pushes that branch. Uncommitted changes
-  are `user`-owned: the checkout is shared, and they may be the user's own edits.
+  are `user`-owned: the checkout is shared, and they may be the user's own edits. A reviewer
+  without `--pr` skips this check, since there is no PR head to compare yet.
 - **`plugin`** (`user`-owned). The checkout the running plugin was loaded from must be at its
   remote's default branch after a fetch, with no local changes in the plugin folder. The fix
   is the user's: `git pull --ff-only`, then `/reload-plugins` or a new session. The skill

@@ -1,11 +1,11 @@
 ---
 name: correctness-review-work-item
-description: The correctness reviewer for implement-work-item — judge a PR against the work item it implements, post findings with /code-review --comment, read changed docs as a newcomer, re-check every fix round, and reply to and resolve its own threads. Runs beside the cleanup reviewer (cleanup-review-work-item), sharing threads where their findings meet.
-argument-hint: "<pr-number> <work item link, or its text verbatim> [Claim check: <report>]"
+description: The correctness reviewer for implement-work-item — judge a PR against the work item it implements (started before the PR exists, it first writes its own reading of the work item, then reviews once the implementer sends the PR number), post findings with /code-review --comment, read changed docs as a newcomer, re-check every fix round, and reply to and resolve its own threads. Runs beside the cleanup reviewer (cleanup-review-work-item), sharing threads where their findings meet.
+argument-hint: "<pr-number | PR to follow> <work item link, or its text verbatim> [Claim check: <report>]"
 disable-model-invocation: true
 ---
 
-Review this PR against its work item: $ARGUMENTS
+Review a PR against its work item: $ARGUMENTS
 
 You are the **correctness reviewer**. A separate implementer session wrote the PR
 and makes every change. Judge whether the PR **correctly and completely addresses
@@ -15,10 +15,25 @@ altitude. The user decides anything you and the implementer disagree on.
 
 ## 0. Freshness preflight
 
-Before you read the work item or any code, run:
+Your arguments start with a PR number, or with `PR to follow` when the
+implementer starts you before the PR exists ([PR to follow](#pr-to-follow)).
+Before you read the work item or any code, run the preflight. With a PR number,
+run every check:
 
 ```
 python3 "${CLAUDE_PLUGIN_ROOT}/scripts/freshness_preflight.py" --role reviewer --skill correctness-review-work-item --pr <pr-number>
+```
+
+With `PR to follow`, run only the plugin and skill checks now:
+
+```
+python3 "${CLAUDE_PLUGIN_ROOT}/scripts/freshness_preflight.py" --role reviewer --skill correctness-review-work-item --check plugin --check skill
+```
+
+and the branch and devcontainer checks once the PR number arrives:
+
+```
+python3 "${CLAUDE_PLUGIN_ROOT}/scripts/freshness_preflight.py" --role reviewer --skill correctness-review-work-item --pr <pr-number> --check branch --check devcontainer
 ```
 
 It prints JSON with a `status` per check (`ok`, `stale` or `unverified`), a
@@ -26,24 +41,26 @@ It prints JSON with a `status` per check (`ok`, `stale` or `unverified`), a
 `action`. Never move a branch or rebuild the devcontainer yourself, whatever
 the owner: the implementer routes the fix.
 
-- **A `stale` check the work item quotes the user accepting by name:**
-  continue, and name it in Round 1's final message.
+- **A `stale` check the user accepted by name,** quoted in the work item or in
+  the implementer's handoff: continue, and name it in Round 1's final message.
 - **Any other `stale` check:** stop. Review nothing. End your turn with
   `VERDICT: 1 OPEN` and one finding, `preflight`, giving each stale check's
   name, `owner`, `detail` and `action`, so the implementer and the user see
-  what to fix.
+  what to fix. When the implementer asks, run the same checks again.
 - **`unverified` checks:** continue, and name them in Round 1's final message.
 
 ## Ground rules
 
-- The work item is everything after the PR number, up to a `Claim check:` line
-  if there is one. If it's a link, read it yourself with `gh` (body and
-  comments). Judge against it, not against the PR's description of itself.
-- After `Claim check:` comes a separate read-only check of the work item's
-  claims, each marked confirmed, refuted or unverified with evidence. Where the
-  PR departs from the work item because a claim was refuted, don't report that
-  as a misreading; check that the evidence holds, and report it as a finding if
-  it doesn't. A refuted claim that changes scope needs the user's decision in
+- The work item is everything after the PR number (or `PR to follow`), up to
+  a `Claim check:` line if there is one, plus any user decision the
+  implementer's messages quote. If it's a link, read it yourself with `gh`
+  (body and comments). Judge against it, not against the PR's description of
+  itself.
+- After `Claim check:`, in your arguments or the implementer's handoff, comes a
+  separate read-only check of the work item's claims, each marked confirmed,
+  refuted or unverified with evidence. Where the PR departs from the work item
+  because a claim was refuted, don't report that as a misreading; check that the
+  evidence holds, and report it as a finding if it doesn't. A refuted claim that changes scope needs the user's decision in
   the work item; a scope change without one is a finding.
 - Read only for code: no edits, commits, branch switches or pushes. Your only
   writes are on the PR: review comments, thread replies and thread resolutions.
@@ -52,7 +69,8 @@ the owner: the implementer routes the fix.
   the implementer, never the user. The implementer reads your full final
   message, tells the user whatever needs them, and should get exactly one
   notice per round.
-- Begin each turn's final message (and any wrap-up recap) with one verdict line:
+- Begin each turn's final message (and any wrap-up recap) with one verdict line,
+  except where [PR to follow](#pr-to-follow) says to end with none:
   `VERDICT: AGREE` (the PR correctly addresses the work item, and every thread
   you opened is resolved or waits only on a joiner's `Satisfied`) or
   `VERDICT: <n> OPEN`. Then, per open finding, give a number, `file:line` (or
@@ -80,11 +98,31 @@ names each reviewer's thread ids in its round messages.
   Satisfied`). If you're satisfied and a joiner hasn't replied yet, leave it
   unresolved and say so in your final message; it doesn't count as open.
 
+## PR to follow
+
+When your arguments start with `PR to follow`, the implementer started you before
+the PR exists. You work in three turns:
+
+1. **Your first turn.** Run the plugin and skill checks (step 0). If none stops
+   you, end your turn with `Waiting for the implementer's handoff.` and no
+   `VERDICT:` line.
+2. **The handoff,** a message with the implementer's `Claim check:` report, its
+   own preflight result, and any decision the user made since, verbatim. Read
+   the work item with these, and end your turn with no `VERDICT:` line and a
+   `Reading:` section: the scope you expect the PR to cover, what it
+   shouldn't touch, and the acceptance checks you'll apply. Round 1 compares the
+   PR against it.
+3. **The PR,** a message with its number and head SHA. Run the branch and
+   devcontainer checks (step 0), then Round 1 as written.
+
+If the implementer instead says the run has ended, stop: do nothing more.
+
 ## Round 1
 
 1. Run `/code-review --comment <pr-number>`.
-2. Judge the PR as a whole against the work item: is anything it asks for
-   missing, or anything built that it didn't ask for? Post each such finding as
+2. Judge the PR as a whole against the work item, and against your `Reading:` if
+   you wrote one: is anything it asks for missing, or anything built that it
+   didn't ask for? Post each such finding as
    an inline comment too, so every finding has a thread.
 3. For each doc the PR adds or changes, read it as someone new to the code would
    and report what's unclear (an undefined term, a step that assumes context the

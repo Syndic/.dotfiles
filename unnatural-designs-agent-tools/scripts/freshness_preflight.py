@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Report whether a work-item session is starting from current code and skills.
 
-Prints a JSON report of four checks (or only those named with `--check`), each
-`ok`, `stale` or `unverified`, with
+Prints a JSON report of four checks (or only those named with `--check`; a reviewer
+given no `--pr` skips `branch`), each `ok`, `stale` or `unverified`, with
 the action a stale result calls for and who owns that fix (`implementer` or
 `user`). It changes nothing: the skill that runs it acts on the report. See the
 plugin README ("Freshness preflight") for what each check compares. Standard
@@ -290,12 +290,14 @@ def check_devcontainer(repo: Path, runner: Runner = run) -> Check:
 def preflight(role: str, skill: str, repo: Path, pr: int | None, transcript: Path | None,
               plugin_root: Path = PLUGIN_ROOT, runner: Runner = run,
               only: Collection[str] = CHECKS) -> dict:
-    """Run the checks named in `only`, in `CHECKS` order."""
+    """Run the checks named in `only`, in `CHECKS` order, minus `branch` for a reviewer
+    with no `pr`."""
     checks = []
     if "branch" in only:
-        reviewer = role == "reviewer" and pr is not None
-        checks.append(check_reviewer_branch(repo, pr, runner) if reviewer
-                      else check_implementer_branch(repo, runner))
+        if role == "implementer":
+            checks.append(check_implementer_branch(repo, runner))
+        elif pr is not None:  # a reviewer with no PR yet has no head to compare
+            checks.append(check_reviewer_branch(repo, pr, runner))
     if "plugin" in only or "skill" in only:
         checkout, base, why = plugin_checkout(plugin_root, runner)
         if "plugin" in only:
@@ -315,19 +317,20 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--role", choices=["implementer", "reviewer"], required=True)
     parser.add_argument("--skill", required=True, help="the running skill's directory name")
-    parser.add_argument("--pr", type=int, help="the PR a reviewer reviews")
+    parser.add_argument("--pr", type=int,
+                        help="the PR a reviewer reviews; without it a reviewer skips `branch`")
     parser.add_argument("--repo", default=".", help="the checkout the session works in")
     parser.add_argument("--check", action="append", choices=CHECKS, dest="only",
                         help="run only this check (repeatable; default: all)")
     args = parser.parse_args(argv)
-    if args.role == "reviewer" and args.pr is None:
-        parser.error("--role reviewer needs --pr")
+    only = args.only or CHECKS
+    if args.role == "reviewer" and args.pr is None and args.only and "branch" in args.only:
+        parser.error("a reviewer's branch check needs --pr")
     top = run(["git", "-C", args.repo, "rev-parse", "--show-toplevel"])
     if not top.ok:
         parser.error(f"{args.repo} isn't in a git checkout")
     session = os.environ.get("CLAUDE_CODE_SESSION_ID", "")
     config_dir = Path(os.environ.get("CLAUDE_CONFIG_DIR", "~/.claude")).expanduser()
-    only = args.only or CHECKS
     transcript = find_transcript(session, config_dir) if session and "skill" in only else None
     report = preflight(args.role, args.skill, Path(top.out.strip()), args.pr, transcript, only=only)
     print(json.dumps(report, indent=2))
