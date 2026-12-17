@@ -402,6 +402,24 @@ def test_report_names_an_owner_for_every_check(tmp_path: Path, origin: Path, plu
     report = fp.preflight(role, "demo", work, pr, None, plugin_root=plugin, runner=runner)
     assert [c["owner"] for c in report["checks"]] == [fp.IMPLEMENTER, fp.USER, fp.USER,
                                                       fp.IMPLEMENTER]
+    if pr is not None:
+        assert f"PR #{pr}" in report["checks"][0]["detail"]
+
+
+def test_reviewer_with_no_pr_runs_every_check_but_branch(tmp_path: Path) -> None:
+    work = tmp_path / "work"
+    work.mkdir()
+    git(work, "init", "-q")
+
+    def no_gh(argv: Sequence[str]) -> fp.Result:
+        assert argv[0] != "gh", "a reviewer with no PR has no PR head to read"
+        return fp.run(argv)
+
+    # A non-git plugin root: the plugin check comes back unverified, with no fetch.
+    report = fp.preflight("reviewer", "demo", work, None, None, plugin_root=tmp_path,
+                          runner=no_gh)
+    assert [c["name"] for c in report["checks"]] == ["plugin", "skill", "devcontainer"]
+    assert [c["owner"] for c in report["checks"]] == [fp.USER, fp.USER, fp.IMPLEMENTER]
 
 
 def test_report_runs_only_the_named_checks(tmp_path: Path, origin: Path, plugin: Path) -> None:
@@ -413,15 +431,18 @@ def test_report_runs_only_the_named_checks(tmp_path: Path, origin: Path, plugin:
     assert report["fresh"] is True
 
 
-def test_main_runs_only_the_checks_named_with_check(tmp_path: Path, capsys) -> None:
+@pytest.mark.parametrize("role", ["implementer", "reviewer"])  # a reviewer here has no --pr
+def test_main_runs_only_the_checks_named_with_check(tmp_path: Path, capsys, role: str) -> None:
     git(tmp_path, "init", "-q")
-    assert fp.main(["--role", "implementer", "--skill", "x", "--repo", str(tmp_path),
+    assert fp.main(["--role", role, "--skill", "x", "--repo", str(tmp_path),
                     "--check", "devcontainer"]) == 0
     report = json.loads(capsys.readouterr().out)
     assert [c["name"] for c in report["checks"]] == ["devcontainer"]
 
 
-def test_main_requires_a_pr_for_a_reviewer(capsys) -> None:
+def test_main_refuses_a_reviewer_branch_check_with_no_pr(tmp_path: Path, capsys) -> None:
+    git(tmp_path, "init", "-q")
     with pytest.raises(SystemExit):
-        fp.main(["--role", "reviewer", "--skill", "x"])
+        fp.main(["--role", "reviewer", "--skill", "x", "--repo", str(tmp_path),
+                 "--check", "branch"])
     assert "--pr" in capsys.readouterr().err

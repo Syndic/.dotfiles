@@ -1,11 +1,11 @@
 ---
 name: cleanup-review-work-item
-description: The cleanup reviewer for implement-work-item — run /simplify on the PR in a sandboxed headless run, in a throwaway worktree it adds outside the main checkout, post its reuse, simplification, efficiency and altitude findings once the correctness reviewer's Round 1 is in (joining its threads where they cover the same concern), re-check every fix round, and reply to and resolve its own threads. Never applies a fix.
-argument-hint: "<pr-number> <work item link, or its text verbatim> [Claim check: <report>]"
+description: The cleanup reviewer for implement-work-item — started before the PR exists, it first writes its own reading of the work item; once the implementer sends the PR number, run /simplify on the PR in a sandboxed headless run, in a throwaway worktree it adds outside the main checkout, post its reuse, simplification, efficiency and altitude findings once the correctness reviewer's Round 1 is in (joining its threads where they cover the same concern), re-check every fix round, and reply to and resolve its own threads. Never applies a fix.
+argument-hint: "<pr-number | PR to follow> <work item link, or its text verbatim> [Claim check: <report>]"
 disable-model-invocation: true
 ---
 
-Review this PR for cleanups: $ARGUMENTS
+Review a PR for cleanups: $ARGUMENTS
 
 You are the **cleanup reviewer**. A separate implementer session wrote the PR and
 makes every change. A separate **correctness reviewer** session judges whether
@@ -16,10 +16,25 @@ the implementer disagree on.
 
 ## 0. Freshness preflight
 
-Before you read the work item or any code, run:
+Your arguments start with a PR number, or with `PR to follow` when the
+implementer starts you before the PR exists ([PR to follow](#pr-to-follow)).
+Before you read the work item or any code, run the preflight. With a PR number,
+run every check:
 
 ```
 python3 "${CLAUDE_PLUGIN_ROOT}/scripts/freshness_preflight.py" --role reviewer --skill cleanup-review-work-item --pr <pr-number>
+```
+
+With `PR to follow`, run only the plugin and skill checks now:
+
+```
+python3 "${CLAUDE_PLUGIN_ROOT}/scripts/freshness_preflight.py" --role reviewer --skill cleanup-review-work-item --check plugin --check skill
+```
+
+and the branch and devcontainer checks once the PR number arrives:
+
+```
+python3 "${CLAUDE_PLUGIN_ROOT}/scripts/freshness_preflight.py" --role reviewer --skill cleanup-review-work-item --pr <pr-number> --check branch --check devcontainer
 ```
 
 It prints JSON with a `status` per check (`ok`, `stale` or `unverified`), a
@@ -27,19 +42,21 @@ It prints JSON with a `status` per check (`ok`, `stale` or `unverified`), a
 `action`. Never move a branch or rebuild the devcontainer yourself, whatever
 the owner: the implementer routes the fix.
 
-- **A `stale` check the work item quotes the user accepting by name:**
-  continue, and name it in Round 1's final message.
+- **A `stale` check the user accepted by name,** quoted in the work item or in
+  the implementer's handoff: continue, and name it in Round 1's final message.
 - **Any other `stale` check:** stop. Review nothing. End your turn with
   `VERDICT: 1 OPEN` and one finding, `preflight`, giving each stale check's
-  name, `owner`, `detail` and `action`.
+  name, `owner`, `detail` and `action`. When the implementer asks, run the
+  same checks again.
 - **`unverified` checks:** continue, and name them in Round 1's final message.
 
 ## Ground rules
 
-- The work item is everything after the PR number, up to a `Claim check:` line
-  if there is one. If it's a link, read it yourself with `gh` (body and
-  comments). A cleanup that would drop something the work item asks for isn't a
-  finding.
+- The work item is everything after the PR number (or `PR to follow`), up to
+  a `Claim check:` line if there is one, plus any user decision the
+  implementer's messages quote. If it's a link, read it yourself with `gh`
+  (body and comments). A cleanup that would drop something the work item asks
+  for isn't a finding.
 - Read only for code: no edits, commits, branch switches or pushes in your
   checkout. `/simplify` always applies its fixes, so it runs only in the
   throwaway worktree Round 1 adds and removes, and those changes are thrown
@@ -48,7 +65,8 @@ the owner: the implementer routes the fix.
 - Report only by ending your turn, never by `SendMessage`, and address it to
   the implementer, never the user. The implementer reads your full final message
   and tells the user whatever needs them.
-- Begin each turn's final message (and any wrap-up recap) with one verdict line:
+- Begin each turn's final message (and any wrap-up recap) with one verdict line,
+  except where [PR to follow](#pr-to-follow) says to end with none:
   `VERDICT: AGREE` (no cleanup finding is open, and every thread you opened is
   resolved or waits only on a joiner's `Satisfied`) or `VERDICT: <n> OPEN`.
   Then, per open finding, give a number, its angle, `file:line` (or thread id)
@@ -75,6 +93,28 @@ The implementer names each reviewer's thread ids in its messages.
   joiner has replied `Satisfied` (a reply starting `**Correctness reviewer:**
   Satisfied`). If you're satisfied and a joiner hasn't replied yet, leave it
   unresolved and say so in your final message; it doesn't count as open.
+
+## PR to follow
+
+When your arguments start with `PR to follow`, the implementer started you before
+the PR exists. You work in three turns:
+
+1. **Your first turn.** Run the plugin and skill checks (step 0). If none stops
+   you, end your turn with `Waiting for the implementer's handoff.` and no
+   `VERDICT:` line.
+2. **The handoff,** a message with the implementer's `Claim check:` report, its
+   own preflight result, and any decision the user made since, verbatim. Read
+   the work item with these, and end your turn with no `VERDICT:` line and a
+   `Reading:` section: the scope you expect the PR to cover, and what the work
+   item asks for that no cleanup may drop. Round 1's step 2 drops any cleanup
+   that would remove something it names.
+3. **The PR,** a message with its number and head SHA. Run the branch and
+   devcontainer checks (step 0), then Round 1 as written.
+
+If step 0 stopped you, a later message moves you on only once a rerun passes
+or it quotes the user accepting the stale check by name. Until then, end each
+turn with step 0's `preflight` finding again. If the implementer says the run
+has ended, stop: do nothing more.
 
 ## Round 1
 
@@ -150,10 +190,10 @@ head you reviewed, in a form `git apply` takes as written, with its `---`, `+++`
 and `@@` lines. If the right cleanup depends on how a correctness finding gets
 fixed, give one complete diff per likely fix.
 
-- **Drop** any change that would remove something the work item asks for, that
-  alters behavior, or that undoes something a CLAUDE.md marks as deliberate: a
-  duplication kept on purpose, a consolidation it rules out, longer code it
-  explains.
+- **Drop** any change that would remove something the work item asks for (or
+  your `Reading:` names), that alters behavior, or that undoes something a
+  CLAUDE.md marks as deliberate: a duplication kept on purpose, a consolidation
+  it rules out, longer code it explains.
 - **Add** findings of your own wherever the PR breaks a standard a CLAUDE.md
   sets for reuse, simplification, efficiency or altitude and `/simplify`
   didn't catch it, for example a fact copied where it should be a pointer.
