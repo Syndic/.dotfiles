@@ -111,7 +111,10 @@ the PR exists. You work in three turns:
 3. **The PR,** a message with its number and head SHA. Run the branch and
    devcontainer checks (step 0), then Round 1 as written.
 
-If the implementer instead says the run has ended, stop: do nothing more.
+If step 0 stopped you, a later message moves you on only once a rerun passes
+or it quotes the user accepting the stale check by name. Until then, end each
+turn with step 0's `preflight` finding again. If the implementer says the run
+has ended, stop: do nothing more.
 
 ## Round 1
 

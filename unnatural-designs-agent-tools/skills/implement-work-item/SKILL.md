@@ -94,7 +94,8 @@ plugin README's "Reviewing a work item" says why).
    install. Then wait for their answer.
 2. If they accept it, go on as above.
 3. Otherwise, `SendMessage` both reviewers that the run ended at the
-   implementer's preflight and they should stop. Tell the user to run
+   implementer's preflight and they should stop, and withdraw a reviewer still
+   waiting as a card with `mcp__ccd_session__dismiss_task`. Tell the user to run
    `/implement-work-item` again in a new session once the stale checks are
    fixed, rather than `/reload-plugins` here; leave `implementer`-owned ones to
    that run's preflight. If they say they've fixed them, rerun the preflight with
@@ -131,8 +132,9 @@ only while no reviewer's turn is running; if one is, wait for it to end first.
      `file:line`, or a command and its output. A verdict without evidence counts
      as unverified.
 
-   It runs in the background: keep working on step 1.1 meanwhile. Keep the
-   report verbatim; step 1.6 passes it to both reviewers.
+   It runs in the background: keep working on step 1.1 meanwhile, and wait for
+   its report before step 1.4, which uses it. Keep the report verbatim; step 1.6
+   passes it to both reviewers.
 3. State, briefly: what you'll change, where, how you'll test it, and what's out
    of scope.
 4. List every ambiguity that would change *what* gets built — conflicting
