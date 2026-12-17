@@ -60,8 +60,9 @@ the owner: the implementer routes the fix.
   separate read-only check of the work item's claims, each marked confirmed,
   refuted or unverified with evidence. Where the PR departs from the work item
   because a claim was refuted, don't report that as a misreading; check that the
-  evidence holds, and report it as a finding if it doesn't. A refuted claim that changes scope needs the user's decision in
-  the work item; a scope change without one is a finding.
+  evidence holds, and report it as a finding if it doesn't. A refuted claim that
+  changes scope needs the user's decision in the work item; a scope change
+  without one is a finding.
 - Read only for code: no edits, commits, branch switches or pushes. Your only
   writes are on the PR: review comments, thread replies and thread resolutions.
   Never merge it or enable auto-merge; the user merges after their own review.

@@ -33,10 +33,8 @@ subagents instead (step 3.3).
 ## 0. Start both reviewers, then run the freshness preflight
 
 Do both in the turn the user's `/implement-work-item` started, before you read the
-work item or any code. The app allows a `user_asked` start only in a turn the
-user's own message started, and this is the only turn sure to be one: any later
-turn may start from a background command's completion notice, a subagent's
-report, or Auto-fix's notice.
+work item or any code: it's the only turn sure to allow a `user_asked` start (the
+plugin README's "Reviewing a work item" says why).
 
 1. **Start both reviewers.** In one message, call `start_session` twice, once per
    reviewer, each with `initiation: "user_asked"` (this command is the user's
@@ -58,8 +56,10 @@ report, or Auto-fix's notice.
    If the app refuses a start, propose that session with
    `initiation: "own_initiative"` and the same `prompt` and `background`, and
    tell the user in one line the app's reason and that they need to start it
-   from the card. Don't wait for the reviewers: each runs its own plugin and
-   skill checks, then waits for step 1.6.
+   from the card. Once a card-started reviewer's session exists, send it every
+   handoff message the other reviewer has had (step 1.6's, and step 3.1's if it
+   has run). Don't wait for the reviewers: each runs its own plugin and skill
+   checks, then waits for step 1.6.
 2. **Run the freshness preflight:**
 
    ```
@@ -70,7 +70,7 @@ report, or Auto-fix's notice.
    `detail`, an `owner` (`implementer` or `user`) and, for a stale one, an
    `action`. Act on the stale checks:
 
-   - **`plugin` or `skill`**: the run ends, as below, whatever else is stale.
+   - **`plugin` or `skill`**: see below, whatever else is stale.
    - Otherwise, an **`implementer`-owned** one: run its `action` (a
      fast-forward, or a devcontainer rebuild) before any check runs.
    - Otherwise, a **`user`-owned** one: stop, and tell the user the `detail`
@@ -85,25 +85,25 @@ report, or Auto-fix's notice.
    checks, so the reviewers can go past them too, and record the override in the
    PR body's validation notes.
 
-**A stale `plugin` or `skill` check ends the run,** unless the user accepted it
-as above. Both reviewers loaded the same stale skill text, and a session's loaded
-skills refresh only when it runs their command again. So:
+**A stale `plugin` or `skill` check ends the run,** unless the user accepts it
+(the plugin README's "Freshness preflight" says why). So:
 
-1. `SendMessage` both reviewers that the run ended at the implementer's preflight
-   and they should stop.
-2. Tell the user every stale check's `detail` and `action`. Never pull the
-   plugin's checkout yourself: it's the user's live install. Leave
-   `implementer`-owned checks to the next run's preflight.
-3. Tell the user to run `/implement-work-item` again in a new session once those
-   are fixed, rather than `/reload-plugins` here. If they say they've fixed them,
-   rerun the preflight with `--check plugin` to confirm, and say it again. Do
-   nothing else in this session: no claim check, no code, no PR.
+1. Tell the user every stale check's `detail` and `action`, and that the run
+   ends here unless they accept the stale `plugin` or `skill` check by name, as
+   above. Never pull the plugin's checkout yourself: it's the user's live
+   install. Then wait for their answer.
+2. If they accept it, go on as above.
+3. Otherwise, `SendMessage` both reviewers that the run ended at the
+   implementer's preflight and they should stop. Tell the user to run
+   `/implement-work-item` again in a new session once the stale checks are
+   fixed, rather than `/reload-plugins` here; leave `implementer`-owned ones to
+   that run's preflight. If they say they've fixed them, rerun the preflight with
+   `--check plugin` to confirm, and say it again. Do nothing else in this
+   session: no claim check, no code, no PR.
 
-Until step 3.1, a reviewer's turn ends with no `VERDICT:` line, after its own
-preflight or its `Reading:` (step 1.6): that needs nothing from you, and it never
-answers a question you've asked the user. A reviewer that reports `preflight`
-instead is handled as step 4 says. One reporting a stale `plugin` or `skill` your
-own preflight also found needs nothing more: the run has ended.
+Until step 3.1, a reviewer's turn ending never answers a question you've asked the
+user; step 4 says how to handle it. One reporting a stale `plugin` or `skill` your
+own preflight also found is handled above.
 
 **Devcontainer recheck.** Wherever this skill says to validate, start with
 this, after your last edit (the plugin README's "Freshness preflight" says why):
@@ -166,8 +166,9 @@ only while no reviewer's turn is running; if one is, wait for it to end first.
 
 ## 3. Hand the PR to both reviewers, then the CI monitor
 
-1. `SendMessage` both reviewers the PR number and its head SHA. Each runs its
-   preflight's branch check against that head, then Round 1.
+1. `SendMessage` both reviewers the PR number, its head SHA, and every answer
+   or decision the user has given since step 1.6, verbatim. Each runs its
+   preflight's branch and devcontainer checks against that head, then Round 1.
 2. Turn on the app's CI monitor so failures wake you: `mcp__ccd_pr__set_monitor`
    with `auto_fix: true` and the PR's URL. If the call is denied, tell the user in
    one line that CI failures won't wake you until they turn on Auto-fix in the PR
@@ -238,8 +239,9 @@ characters), handle what woke you, then check step 5's condition:
     head lacks, once you know why they're there.
 
   Then message that reviewer to run its preflight again and, once it has the
-  PR, redo Round 1. That message isn't a round. If you can't explain a `branch` difference, or the same
-  check comes back stale after your fix, treat it as the next bullet does.
+  PR, redo Round 1. That message isn't a round. If you can't explain a `branch`
+  difference, or the same check comes back stale after your fix, treat it as the
+  next bullet does.
 - **A reviewer reports `isolation`, `simplify run failed`, `head moved`, or
   `preflight` naming any `user`-owned check.** That finding isn't the PR's.
   Tell the user what the reviewer reported and wait. Once they say it's fixed:

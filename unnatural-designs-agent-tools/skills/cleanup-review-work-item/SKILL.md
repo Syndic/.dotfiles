@@ -105,9 +105,9 @@ the PR exists. You work in three turns:
 2. **The handoff,** a message with the implementer's `Claim check:` report, its
    own preflight result, and any decision the user made since, verbatim. Read
    the work item with these, and end your turn with no `VERDICT:` line and a
-   `Reading:` section: the scope you expect the PR to cover, and what
-   the work item asks for that no cleanup may drop. Round 1's step 2 drops by
-   it.
+   `Reading:` section: the scope you expect the PR to cover, and what the work
+   item asks for that no cleanup may drop. Round 1's step 2 drops any cleanup
+   that would remove something it names.
 3. **The PR,** a message with its number and head SHA. Run the branch and
    devcontainer checks (step 0), then Round 1 as written.
 

@@ -17,12 +17,12 @@ unchanged.
   the correctness reviewer and the cleanup reviewer, then runs the freshness preflight, has a
   subagent check the work item's claims against the code, and stops to ask about any ambiguity
   before coding. It opens a PR, hands it to both reviewers, and iterates with them until both
-  agree, bringing disagreements to the user. Once they agree, it notifies the user with a per-file summary for the merge review.
-  It fixes CI failures the PR causes and surfaces unrelated ones to the user rather than fixing
-  them in the PR. It never merges; the user does, after their own review.
-  User-invoked only (`disable-model-invocation`). It turns on Auto-fix
-  with `mcp__ccd_pr__set_monitor`; in auto mode, add that to `permissions.allow` or the call
-  can be denied.
+  agree, bringing disagreements to the user. Once they agree, it notifies the user with a
+  per-file summary for the merge review. It fixes CI failures the PR causes and surfaces
+  unrelated ones to the user rather than fixing them in the PR. It never merges; the user
+  does, after their own review. User-invoked only (`disable-model-invocation`). It turns on
+  Auto-fix with `mcp__ccd_pr__set_monitor`; in auto mode, add that to `permissions.allow` or
+  the call can be denied.
 - **`correctness-review-work-item`**: the **correctness reviewer**. It judges whether the PR
   correctly and completely addresses the work item: it runs `/code-review --comment`, reads
   changed docs as a newcomer would, re-checks each round's fixes, and replies to and resolves
@@ -52,16 +52,16 @@ handoff, in three parts:
    Each reviewer runs its preflight's plugin and skill checks and waits.
 2. **Once the ambiguity gate passes,** a message with the claim check, the implementer's
    preflight result and the user's later decisions. Each reviewer writes a `Reading:` of the
-   work item: the scope it expects, and what it will check. Round 1 compares the PR against
-   it.
+   work item (its skill says what that holds), which Round 1 checks the PR against.
 3. **Once the PR is open,** a message with its number and head SHA. Each reviewer runs its
    branch and devcontainer checks, then Round 1.
 
 These "PR to follow" turns end with no verdict line. A reviewer started with a PR number
 instead (the command-line subagent path, which starts reviewers only after the PR, or a manual
 start) runs every check and Round 1 straight away. Session names come from the work item,
-since no PR exists at start. Both reviewers share the implementer's checkout and only read it. Each reviewer ends every turn with a verdict line,
-`VERDICT: AGREE` or `VERDICT: <n> OPEN`. A round is the implementer's dispositions going out
+since no PR exists at start. Both reviewers share the implementer's checkout and only read it.
+From Round 1 on, each reviewer ends every turn with a verdict line, `VERDICT: AGREE` or
+`VERDICT: <n> OPEN`. A round is the implementer's dispositions going out
 and both reviewers' verdicts coming back; Round 1 is the reviewers' first pass.
 
 - **Lockstep rounds.** Every round goes to both reviewers, and the implementer answers no
@@ -141,8 +141,8 @@ and both reviewers' verdicts coming back; Round 1 is the reviewers' first pass.
 `scripts/freshness_preflight.py` runs on the host before any code or work item is read: in
 `implement-work-item` right after it starts the reviewers, and first in both reviewer skills. A
 reviewer in "PR to follow" mode (see "Reviewing a work item") splits it: the plugin and skill
-checks at start (`--check plugin --check skill`), and the branch and devcontainer checks once
-the PR exists (`--pr <n> --check branch --check devcontainer`). It uses only the standard
+checks at start, and the branch and devcontainer checks once the PR exists (each reviewer
+skill's step 0 gives the commands). It uses only the standard
 library. It changes nothing: it prints a JSON report, one entry per check, each `ok`, `stale`
 (with the action it calls for) or `unverified` (it couldn't tell, for example offline), and
 each with the `owner` of its fix, `implementer` or `user`. The skills route on the owner:
@@ -154,10 +154,11 @@ each with the `owner` of its fix, `implementer` or `user`. The skills route on t
   the user and has the reviewer run its preflight again. Anything `user`-owned, or that the
   implementer can't explain or fix, goes to the user.
 
-A stale `plugin` or `skill` check at the implementer's preflight ends the run. The reviewers
-loaded the same skill text, and a session's skills refresh only when it runs their command
-again. The implementer tells both reviewers to stop, tells the user what to fix, and has them
-run `/implement-work-item` again in a new session.
+A stale `plugin` or `skill` check at the implementer's preflight ends the run, unless the user
+accepts it by name (below). The reviewers loaded the same skill text, and a session's skills
+refresh only when it runs their command again. The implementer tells the user what to fix and
+that the run ends unless they accept the check; if they don't, it tells both reviewers to stop
+and has the user run `/implement-work-item` again in a new session.
 
 An unverified result is named and the run continues. A stale check the user has accepted by
 name, such as while testing an unmerged change to these skills, doesn't stop the run either;
