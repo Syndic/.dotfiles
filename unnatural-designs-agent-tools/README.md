@@ -153,9 +153,13 @@ repo's **main worktree** if, and only if, that worktree is on the repo's default
 worktree" is git's term (`git help worktree`): the working tree that holds the repo's git
 directory, as opposed to a linked worktree. Git guards the rest: the pull refuses rather than
 merge when the branch has diverged from its remote, and refuses when it would overwrite a
-local change. A skill never stashes, merges or rebases, and never retries a refused pull
-another way: a refused pull goes to the user with git's message. A skill may narrow the rule
-further; the `plugin` check below does.
+local change. A pull also counts as refused when it exits 0 short of what the skill pulled
+for, as it can when the branch tracks another remote, so the skill checks afterwards. A pull
+that fails only on a lock another git process holds (`cannot lock ref`, `index.lock`) isn't
+refused yet: the skill runs the same command once more after a short wait. A skill never
+stashes, merges or rebases, and never retries a refused pull another way: a refused pull goes
+to the user with git's message. A skill may narrow the rule further; the `plugin` check below
+does.
 
 ## Freshness preflight
 
@@ -183,9 +187,11 @@ can't refresh a stale reviewer, and a new session can.
 A stale `skill` check or `user`-owned `plugin` check at the implementer's preflight ends the
 run, unless the user accepts it by name (below): the reviewers loaded their skills from the
 same checkout, so all three sessions would need replacing. So does an `implementer`-owned
-`plugin` check whose pull git refuses. The implementer tells the user what to fix and that the
-run ends unless they accept the check; if they don't, it tells both reviewers to stop and has
-the user run `/implement-work-item` again in a new session.
+`plugin` check whose pull is refused. The implementer runs an `implementer`-owned `plugin`
+check's pull first, even when the run then ends, so the user's new session loads the current
+skills rather than stopping again on the same check. The implementer tells the user what to fix
+and that the run ends unless they accept the check; if they don't, it tells both reviewers to
+stop and has the user run `/implement-work-item` again in a new session.
 
 An unverified result is named and the run continues. A stale check the user has accepted by
 name, such as while testing an unmerged change to these skills, doesn't stop the run either;
