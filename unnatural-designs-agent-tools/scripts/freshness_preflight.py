@@ -21,9 +21,8 @@ from pathlib import Path
 
 OK, STALE, UNVERIFIED = "ok", "stale", "unverified"
 IMPLEMENTER, USER = "implementer", "user"
-# Who fixes each check's stale result by default; skills route on it. A check can
-# override it: `plugin` is `implementer`-owned when the README's fast-forward rule allows
-# the pull (see `check_plugin_checkout`).
+# Who fixes each check's stale result by default; skills route on it. A check may
+# override it per result (see `check_plugin_checkout`, `check_implementer_branch`).
 OWNERS = {"branch": IMPLEMENTER, "plugin": USER, "skill": USER, "devcontainer": IMPLEMENTER}
 CHECKS = tuple(OWNERS)
 PLUGIN_ROOT = Path(__file__).resolve().parents[1]
@@ -161,30 +160,30 @@ def main_worktree_on(repo: Path, base: str, runner: Runner = run) -> bool:
     dirs = git(repo, "rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir",
                runner=runner)
     git_dir, _, common_dir = dirs.out.strip().partition("\n")
+    if not dirs.ok or git_dir != common_dir:
+        return False
     branch = git(repo, "symbolic-ref", "--quiet", "--short", "HEAD", runner=runner)
-    return (dirs.ok and git_dir == common_dir and branch.ok
-            and f"origin/{branch.out.strip()}" == base)
+    return branch.ok and f"origin/{branch.out.strip()}" == base
 
 
 def check_plugin_checkout(plugin_root: Path, checkout: Path | None, base: str | None, why: str,
                           runner: Runner = run) -> Check:
     if checkout is None or base is None:
         return Check("plugin", UNVERIFIED, why)
-    fix = (f"the user runs `git -C {checkout} pull --ff-only`, then a new session loads the "
-           "current skill")
+    pull = f"git -C {checkout} pull --ff-only"
+    fix = f"the user runs `{pull}`, then a new session loads the current skill"
     behind = count(checkout, f"HEAD..{base}", runner)
     own = count(checkout, f"{base}..HEAD", runner)
     if own is None or behind is None:
         return Check("plugin", UNVERIFIED, f"couldn't compare {checkout}'s HEAD with {base}")
+    local_edits = dirty(checkout, str(plugin_root), runner=runner)
     if own or behind:
         state = f"{behind} behind and {own} ahead of" if own else f"{behind} commit(s) behind"
         detail = f"{checkout} is {state} {base}"
-        if (not own and not dirty(checkout, str(plugin_root), runner=runner)
-                and main_worktree_on(checkout, base, runner)):
-            return Check("plugin", STALE, detail, f"git -C {checkout} pull --ff-only",
-                         owner=IMPLEMENTER)
+        if not own and not local_edits and main_worktree_on(checkout, base, runner):
+            return Check("plugin", STALE, detail, pull, owner=IMPLEMENTER)
         return Check("plugin", STALE, detail, "stop; " + fix)
-    if dirty(checkout, str(plugin_root), runner=runner):
+    if local_edits:
         return Check("plugin", STALE, f"{plugin_root} has uncommitted changes",
                      "stop and tell the user")
     return Check("plugin", OK, f"{checkout} is at {base}")

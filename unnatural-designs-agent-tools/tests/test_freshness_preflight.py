@@ -211,14 +211,11 @@ def test_plugin_behind_with_local_edits_in_the_plugin_is_the_users(origin: Path,
     assert_the_user_pulls(plugin_check(plugin))
 
 
-def test_plugin_behind_on_another_branch_is_the_users(origin: Path, plugin: Path) -> None:
-    git(plugin.parent, "switch", "-q", "-c", "side")
-    push_upstream(origin, "later")
-    assert_the_user_pulls(plugin_check(plugin))
-
-
-def test_plugin_behind_on_a_detached_head_is_the_users(origin: Path, plugin: Path) -> None:
-    git(plugin.parent, "switch", "-q", "--detach")
+@pytest.mark.parametrize("switch", [["-c", "side"], ["--detach"]],
+                         ids=["another-branch", "detached-head"])
+def test_plugin_behind_off_the_default_branch_is_the_users(origin: Path, plugin: Path,
+                                                           switch: list[str]) -> None:
+    git(plugin.parent, "switch", "-q", *switch)
     push_upstream(origin, "later")
     assert_the_user_pulls(plugin_check(plugin))
 
