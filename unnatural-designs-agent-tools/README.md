@@ -143,9 +143,13 @@ repo's **main worktree** if, and only if, that worktree is on the repo's default
 worktree" is git's term (`git help worktree`): the working tree that holds the repo's git
 directory, as opposed to a linked worktree. Git guards the rest: the pull refuses rather than
 merge when the branch has diverged from its remote, and refuses when it would overwrite a
-local change. A skill never stashes, merges or rebases, and never retries a refused pull
-another way: a refused pull goes to the user with git's message. A skill may narrow the rule
-further; the `plugin` check below does.
+local change. A pull also counts as refused when it exits 0 short of what the skill pulled
+for, as it can when the branch tracks another remote, so the skill checks afterwards. A pull
+that fails only on a lock another git process holds (`cannot lock ref`, `index.lock`) isn't
+refused yet: the skill runs the same command once more after a short wait. A skill never
+stashes, merges or rebases, and never retries a refused pull another way: a refused pull goes
+to the user with git's message. A skill may narrow the rule further; the `plugin` check below
+does.
 
 ## Freshness preflight
 
@@ -167,7 +171,9 @@ each with the `owner` of its fix, `implementer` or `user`. The skills route on t
 
 A stale `skill` check or `user`-owned `plugin` check at the implementer's preflight ends the
 run, unless the user accepts it by name (below); so does an `implementer`-owned `plugin` check
-whose pull git refuses. The reviewers loaded the same skill text, and a session's skills
+whose pull is refused. The implementer runs an `implementer`-owned `plugin` check's pull first,
+even when the run then ends, so the user's new session loads the current skills rather than
+stopping again on the same check. The reviewers loaded the same skill text, and a session's skills
 refresh only when it runs their command again. The implementer tells the user what to fix and
 that the run ends unless they accept the check; if they don't, it tells both reviewers to stop
 and has the user run `/implement-work-item` again in a new session.

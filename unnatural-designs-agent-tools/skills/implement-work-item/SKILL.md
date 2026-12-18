@@ -70,11 +70,15 @@ plugin README's "Reviewing a work item" says why).
    `detail`, an `owner` (`implementer` or `user`) and, for a stale one, an
    `action`. Act on the stale checks:
 
+   - **An `implementer`-owned `plugin`**: run its `action` first, whatever else
+     is stale, then rerun the preflight with `--check plugin`. If the pull was
+     refused (the plugin README's "Fast-forwarding a main worktree" says what
+     counts), handle the check as `user`-owned below, quoting git's message, or
+     the rerun's `detail` if git printed none.
    - **`skill`, or a `user`-owned `plugin`**: see below, whatever else is stale.
    - Otherwise, an **`implementer`-owned** one: run its `action` (a
-     fast-forward of this branch or of the plugin's checkout, or a devcontainer
-     rebuild) before any check runs. If git refuses the plugin checkout's pull,
-     handle that `plugin` check as `user`-owned below, quoting git's message.
+     fast-forward of this branch, or a devcontainer rebuild) before any check
+     runs.
    - Otherwise, a **`user`-owned** one: stop, and tell the user the `detail`
      and the `action`. Go on once they've answered.
 
@@ -100,8 +104,8 @@ the user accepts it (the plugin README's "Freshness preflight" says why). So:
    implementer's preflight and they should stop, and withdraw a reviewer still
    waiting as a card with `mcp__ccd_session__dismiss_task`. Tell the user to run
    `/implement-work-item` again in a new session once the stale checks are
-   fixed, rather than `/reload-plugins` here; leave `implementer`-owned ones to
-   that run's preflight. If they say they've fixed them, rerun the preflight with
+   fixed, rather than `/reload-plugins` here; leave the other
+   `implementer`-owned ones to that run's preflight. If they say they've fixed them, rerun the preflight with
    `--check plugin` to confirm, and say it again. Do nothing else in this
    session: no claim check, no code, no PR.
 
@@ -240,9 +244,10 @@ characters), handle what woke you, then check step 5's condition:
   That finding isn't the PR's, and it's yours to fix without the user: no
   `PushNotification`, no wait. Once no reviewer's turn is running, fix each:
   - `devcontainer`: run its `action`;
-  - `plugin`: run its `action`, unless your own preflight's pull already did
-    (`--check plugin` tells you). If git refuses the pull, treat it as the next
-    bullet does, quoting git's message;
+  - `plugin`: unless `--check plugin` now comes back `ok` (your own
+    preflight's pull may have done it), run its `action` and check again as
+    step 0.2 does. A refused pull goes to the next bullet, quoting what step
+    0.2 says to quote;
   - `branch` (local HEAD isn't the PR head): push the local commits the PR
     head lacks, once you know why they're there.
 
