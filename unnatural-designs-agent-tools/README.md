@@ -186,13 +186,12 @@ the implementer quotes the user's words to the reviewers.
 - **`plugin`**. The checkout the running plugin was loaded from must be at its remote's default
   branch after a fetch, with no local changes in the plugin folder. A stale one is
   `implementer`-owned only when "Fast-forwarding a main worktree" allows the pull and nothing
-  of the user's is in the way: it's the main worktree, on the default branch, only behind,
-  with a clean plugin folder. The action is that `git -C <checkout> pull --ff-only`. Every
-  other stale case (a linked worktree, another branch or a detached HEAD, commits of its own,
-  local changes in the plugin folder) is `user`-owned, since the checkout is the user's live
-  install: the user pulls, then runs `/reload-plugins` or starts a new session. A fast-forward
-  updates the scripts on disk but not the skill text a session already loaded; the `skill`
-  check reports that.
+  of the user's is in the way: the checkout is only behind, with a clean plugin folder. The
+  action is that `git -C <checkout> pull --ff-only`. Every other stale case (a linked worktree,
+  another branch or a detached HEAD, commits of its own, local changes in the plugin folder) is
+  `user`-owned, since the checkout is the user's live install: the user pulls, then runs
+  `/reload-plugins` or starts a new session. A fast-forward updates the scripts on disk but not
+  the skill text a session already loaded; the `skill` check reports that.
 - **`skill`** (`user`-owned). The body this session loaded for the running skill must match
   its `SKILL.md` on that default branch. The script reads the load from the session's
   transcript (`$CLAUDE_CODE_SESSION_ID` under `$CLAUDE_CONFIG_DIR/projects/`, default
