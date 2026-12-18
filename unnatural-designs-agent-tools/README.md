@@ -136,6 +136,21 @@ and both reviewers' verdicts coming back; Round 1 is the reviewers' first pass.
 - **Escalation.** The implementer keeps a separate count of `VERDICT: <n> OPEN` rounds per
   reviewer; three in a row from one reviewer goes to the user.
 
+## Fast-forwarding a main worktree
+
+Any skill in this plugin may rely on this rule. A skill may run `git pull --ff-only` in a
+repo's **main worktree** if, and only if, that worktree is on the repo's default branch. "Main
+worktree" is git's term (`git help worktree`): the working tree that holds the repo's git
+directory, as opposed to a linked worktree. Git guards the rest: the pull refuses rather than
+merge when the branch has diverged from its remote, and refuses when it would overwrite a
+local change. A pull also counts as refused when it exits 0 short of what the skill pulled
+for, as it can when the branch tracks another remote, so the skill checks afterwards. A pull
+that fails only on a lock another git process holds (`cannot lock ref`, `index.lock`) isn't
+refused yet: the skill runs the same command once more after a short wait. A skill never
+stashes, merges or rebases, and never retries a refused pull another way: a refused pull goes
+to the user with git's message. A skill may narrow the rule further; the `plugin` check below
+does.
+
 ## Freshness preflight
 
 `scripts/freshness_preflight.py` runs on the host before any code or work item is read: in
@@ -154,8 +169,11 @@ each with the `owner` of its fix, `implementer` or `user`. The skills route on t
   the user and has the reviewer run its preflight again. Anything `user`-owned, or that the
   implementer can't explain or fix, goes to the user.
 
-A stale `plugin` or `skill` check at the implementer's preflight ends the run, unless the user
-accepts it by name (below). The reviewers loaded the same skill text, and a session's skills
+A stale `skill` check or `user`-owned `plugin` check at the implementer's preflight ends the
+run, unless the user accepts it by name (below); so does an `implementer`-owned `plugin` check
+whose pull is refused. The implementer runs an `implementer`-owned `plugin` check's pull first,
+even when the run then ends, so the user's new session loads the current skills rather than
+stopping again on the same check. The reviewers loaded the same skill text, and a session's skills
 refresh only when it runs their command again. The implementer tells the user what to fix and
 that the run ends unless they accept the check; if they don't, it tells both reviewers to stop
 and has the user run `/implement-work-item` again in a new session.
@@ -171,10 +189,15 @@ the implementer quotes the user's words to the reviewers.
   differs is `implementer`-owned, since the implementer pushes that branch. Uncommitted changes
   are `user`-owned: the checkout is shared, and they may be the user's own edits. A reviewer
   without `--pr` skips this check, since there is no PR head to compare yet.
-- **`plugin`** (`user`-owned). The checkout the running plugin was loaded from must be at its
-  remote's default branch after a fetch, with no local changes in the plugin folder. The fix
-  is the user's: `git pull --ff-only`, then `/reload-plugins` or a new session. The skill
-  never pulls it, because it is the user's live install.
+- **`plugin`**. The checkout the running plugin was loaded from must be at its remote's default
+  branch after a fetch, with no local changes in the plugin folder. A stale one is
+  `implementer`-owned only when "Fast-forwarding a main worktree" allows the pull and nothing
+  of the user's is in the way: the checkout is only behind, with a clean plugin folder. The
+  action is that `git -C <checkout> pull --ff-only`. Every other stale case (a linked worktree,
+  another branch or a detached HEAD, commits of its own, local changes in the plugin folder) is
+  `user`-owned, since the checkout is the user's live install: the user pulls, then runs
+  `/reload-plugins` or starts a new session. A fast-forward updates the scripts on disk but not
+  the skill text a session already loaded; the `skill` check reports that.
 - **`skill`** (`user`-owned). The body this session loaded for the running skill must match
   its `SKILL.md` on that default branch. The script reads the load from the session's
   transcript (`$CLAUDE_CODE_SESSION_ID` under `$CLAUDE_CONFIG_DIR/projects/`, default
