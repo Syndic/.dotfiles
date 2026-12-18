@@ -21,7 +21,9 @@ from pathlib import Path
 
 OK, STALE, UNVERIFIED = "ok", "stale", "unverified"
 IMPLEMENTER, USER = "implementer", "user"
-# Who fixes each check's stale result by default; skills route on it.
+# Who fixes each check's stale result by default; skills route on it. A check can
+# override it: `plugin` is `implementer`-owned when the README's fast-forward rule allows
+# the pull (see `check_plugin_checkout`).
 OWNERS = {"branch": IMPLEMENTER, "plugin": USER, "skill": USER, "devcontainer": IMPLEMENTER}
 CHECKS = tuple(OWNERS)
 PLUGIN_ROOT = Path(__file__).resolve().parents[1]
@@ -153,6 +155,17 @@ def plugin_checkout(plugin_root: Path, runner: Runner = run) -> tuple[Path | Non
     return checkout, base, why
 
 
+def main_worktree_on(repo: Path, base: str, runner: Runner = run) -> bool:
+    """Whether `repo` is its repo's main worktree with `base`'s branch checked out: the
+    README's fast-forward rule ("Fast-forwarding a main worktree")."""
+    dirs = git(repo, "rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir",
+               runner=runner)
+    git_dir, _, common_dir = dirs.out.strip().partition("\n")
+    branch = git(repo, "symbolic-ref", "--quiet", "--short", "HEAD", runner=runner)
+    return (dirs.ok and git_dir == common_dir and branch.ok
+            and f"origin/{branch.out.strip()}" == base)
+
+
 def check_plugin_checkout(plugin_root: Path, checkout: Path | None, base: str | None, why: str,
                           runner: Runner = run) -> Check:
     if checkout is None or base is None:
@@ -165,7 +178,12 @@ def check_plugin_checkout(plugin_root: Path, checkout: Path | None, base: str | 
         return Check("plugin", UNVERIFIED, f"couldn't compare {checkout}'s HEAD with {base}")
     if own or behind:
         state = f"{behind} behind and {own} ahead of" if own else f"{behind} commit(s) behind"
-        return Check("plugin", STALE, f"{checkout} is {state} {base}", "stop; " + fix)
+        detail = f"{checkout} is {state} {base}"
+        if (not own and not dirty(checkout, str(plugin_root), runner=runner)
+                and main_worktree_on(checkout, base, runner)):
+            return Check("plugin", STALE, detail, f"git -C {checkout} pull --ff-only",
+                         owner=IMPLEMENTER)
+        return Check("plugin", STALE, detail, "stop; " + fix)
     if dirty(checkout, str(plugin_root), runner=runner):
         return Check("plugin", STALE, f"{plugin_root} has uncommitted changes",
                      "stop and tell the user")
