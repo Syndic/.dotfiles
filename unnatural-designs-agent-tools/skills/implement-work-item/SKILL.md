@@ -105,9 +105,9 @@ the user accepts it (the plugin README's "Freshness preflight" says why). So:
    waiting as a card with `mcp__ccd_session__dismiss_task`. Tell the user to run
    `/implement-work-item` again in a new session once the stale checks are
    fixed, rather than `/reload-plugins` here; leave the other
-   `implementer`-owned ones to that run's preflight. If they say they've fixed them, rerun the preflight with
-   `--check plugin` to confirm, and say it again. Do nothing else in this
-   session: no claim check, no code, no PR.
+   `implementer`-owned ones to that run's preflight. If they say they've fixed
+   them, rerun the preflight with `--check plugin` to confirm, and say it again.
+   Do nothing else in this session: no claim check, no code, no PR.
 
 Until step 3.1, a reviewer's turn ending never answers a question you've asked the
 user; step 4 says how to handle it. One reporting a stale `skill`, or a `user`-owned
