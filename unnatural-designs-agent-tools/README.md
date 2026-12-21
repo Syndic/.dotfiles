@@ -20,25 +20,34 @@ unchanged.
   agree, bringing disagreements to the user. Once they agree, it notifies the user with a
   per-file summary for the merge review. It fixes CI failures the PR causes and surfaces
   unrelated ones to the user rather than fixing them in the PR. It never merges; the user
-  does, after their own review. User-invoked only (`disable-model-invocation`). It turns on
-  Auto-fix with `mcp__ccd_pr__set_monitor`; in auto mode, add that to `permissions.allow` or
-  the call can be denied.
+  does, after their own review. It turns on Auto-fix with
+  `mcp__ccd_pr__set_monitor`; in auto mode, add that to `permissions.allow` or the call can be
+  denied.
 - **`correctness-review-work-item`**: the **correctness reviewer**. It judges whether the PR
   correctly and completely addresses the work item: it runs `/code-review --comment`, reads
   changed docs as a newcomer would, re-checks each round's fixes, and replies to and resolves
-  its own threads. User-invoked only, as the session's starting prompt.
+  its own threads.
 - **`cleanup-review-work-item`**: the **cleanup reviewer**. In Round 1 it runs `/simplify`
   (reuse, simplification, efficiency, altitude) in a throwaway worktree at the PR head,
   throws the applied changes away, and posts each finding as a summary once the
   correctness reviewer's Round 1 is in. It drops changes that undo what a `CLAUDE.md` marks as
   deliberate, and adds findings against the standards a `CLAUDE.md` sets. Its final message
   carries each finding's diff, which the implementer applies locally. Later rounds re-check the
-  fixes. User-invoked only, as the session's starting prompt.
+  fixes.
 - **`update-pr-base`**: rebases the current branch onto its PR's base branch (falling back to
   the repo's default branch, or a base you pass), checks that commits are still signed, then
   force-pushes with lease. It never merges, and stops for the user on any conflict.
-- **`dev-cleanup`**: reaps what archived sessions leave behind, across the whole machine. It is
-  user-invoked only (`disable-model-invocation`), and has no hooks or schedules.
+- **`dev-cleanup`**: reaps what archived sessions leave behind, across the whole machine. It
+  has no hooks or schedules.
+
+`implement-work-item` and `dev-cleanup` are user-invoked only: `disable-model-invocation` in
+their frontmatter makes Claude Code refuse a `Skill` call for them. The first starts sessions
+and opens a PR, and the second deletes things, so each runs only when the user types it.
+
+The two reviewer skills must not carry that flag. `start_session` delivers a reviewer's command
+as text inside the new session's first message, not as a typed command, so the reviewer loads
+its skill with the `Skill` tool. Each reviewer's `description` limits it instead: it runs only in
+a session `implement-work-item` started, or when the user typed its command.
 
 ## Reviewing a work item
 
@@ -152,13 +161,19 @@ each with the `owner` of its fix, `implementer` or `user`. The skills route on t
 - **Reviewers** stop on every stale result, reporting each check's owner, and never fix
   anything themselves. The implementer fixes an `implementer`-owned one without involving
   the user and has the reviewer run its preflight again. Anything `user`-owned, or that the
-  implementer can't explain or fix, goes to the user.
+  implementer can't explain or fix, goes to the user. Once the user has dealt with a stale
+  `plugin` or `skill`, the implementer replaces that reviewer with a new session, which loads
+  the current skill, and gives it the same handoff.
+
+A session keeps the skill text it loaded. Calling the skill again returns that same text, even
+after its `SKILL.md` changes, until the user runs `/reload-plugins` in that session. So a message
+can't refresh a stale reviewer, and a new session can.
 
 A stale `plugin` or `skill` check at the implementer's preflight ends the run, unless the user
-accepts it by name (below). The reviewers loaded the same skill text, and a session's skills
-refresh only when it runs their command again. The implementer tells the user what to fix and
-that the run ends unless they accept the check; if they don't, it tells both reviewers to stop
-and has the user run `/implement-work-item` again in a new session.
+accepts it by name (below): the reviewers loaded their skills from the same checkout, so all
+three sessions would need replacing. The implementer tells the user what to fix and that the
+run ends unless they accept the check; if they don't, it tells both reviewers to stop and has
+the user run `/implement-work-item` again in a new session.
 
 An unverified result is named and the run continues. A stale check the user has accepted by
 name, such as while testing an unmerged change to these skills, doesn't stop the run either;
@@ -173,8 +188,8 @@ the implementer quotes the user's words to the reviewers.
   without `--pr` skips this check, since there is no PR head to compare yet.
 - **`plugin`** (`user`-owned). The checkout the running plugin was loaded from must be at its
   remote's default branch after a fetch, with no local changes in the plugin folder. The fix
-  is the user's: `git pull --ff-only`, then `/reload-plugins` or a new session. The skill
-  never pulls it, because it is the user's live install.
+  is the user's: `git pull --ff-only`, then `/reload-plugins` or a new session (for a reviewer,
+  its replacement). The skill never pulls it, because it is the user's live install.
 - **`skill`** (`user`-owned). The body this session loaded for the running skill must match
   its `SKILL.md` on that default branch. The script reads the load from the session's
   transcript (`$CLAUDE_CODE_SESSION_ID` under `$CLAUDE_CONFIG_DIR/projects/`, default

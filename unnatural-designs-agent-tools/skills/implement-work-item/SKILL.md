@@ -247,9 +247,14 @@ characters), handle what woke you, then check step 5's condition:
 - **A reviewer reports `isolation`, `simplify run failed`, `head moved`, or
   `preflight` naming any `user`-owned check.** That finding isn't the PR's.
   Tell the user what the reviewer reported and wait. Once they say it's fixed:
-  - for a stale `plugin` or `skill`, the reviewer's loaded skill refreshes only
-    when its command runs again, so ask the user to rerun that command in the
-    reviewer's session (or start a new reviewer);
+  - for a stale `plugin` or `skill`, replace the reviewer, since its session
+    can't refresh the skill it loaded (the plugin README's "Freshness preflight"
+    says why). `SendMessage` it that a new reviewer replaces it and it should
+    stop, then start the new one as step 0.1 says, in the turn the user's reply
+    started. Send it every handoff message already sent (step 1.6's, and step
+    3.1's if it has run), and use its id from then on. When only `skill` is
+    stale there's nothing for the user to fix: ask for their go-ahead, since the
+    start needs a turn their message began;
   - otherwise, message that reviewer to run its preflight again and, once it
     has the PR, redo Round 1.
 - **Both verdicts are `AGREE`, but a thread waits on a joiner.** Once the joiner

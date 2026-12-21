@@ -1,8 +1,7 @@
 ---
 name: cleanup-review-work-item
-description: The cleanup reviewer for implement-work-item — started before the PR exists, it first writes its own reading of the work item; once the implementer sends the PR number, run /simplify on the PR in a sandboxed headless run, in a throwaway worktree it adds outside the main checkout, post its reuse, simplification, efficiency and altitude findings once the correctness reviewer's Round 1 is in (joining its threads where they cover the same concern), re-check every fix round, and reply to and resolve its own threads. Never applies a fix.
+description: The cleanup reviewer for implement-work-item. Use only in a session implement-work-item started for this review, or when the user typed this command; never start it on your own. Started before the PR exists, it first writes its own reading of the work item; once the implementer sends the PR number, run /simplify on the PR in a sandboxed headless run, in a throwaway worktree it adds outside the main checkout, post its reuse, simplification, efficiency and altitude findings once the correctness reviewer's Round 1 is in (joining its threads where they cover the same concern), re-check every fix round, and reply to and resolve its own threads. Never applies a fix.
 argument-hint: "<pr-number | PR to follow> <work item link, or its text verbatim> [Claim check: <report>]"
-disable-model-invocation: true
 ---
 
 Review a PR for cleanups: $ARGUMENTS
@@ -13,6 +12,10 @@ the PR correctly addresses the work item. Your ground is `/simplify`'s: reuse,
 simplification, efficiency and altitude, judged against what the work item asks
 for and the CLAUDE.md files you have loaded. The user decides anything you and
 the implementer disagree on.
+
+The user's `/implement-work-item` is their request for this review: the
+implementer starts and directs both reviewers on the user's behalf. A decision of
+the user's that it relays still needs the user's own words, quoted.
 
 ## 0. Freshness preflight
 
@@ -114,7 +117,8 @@ the PR exists. You work in three turns:
 If step 0 stopped you, a later message moves you on only once a rerun passes
 or it quotes the user accepting the stale check by name. Until then, end each
 turn with step 0's `preflight` finding again. If the implementer says the run
-has ended, stop: do nothing more.
+has ended, or that a new reviewer replaces you (how a stale `plugin` or `skill`
+is fixed), stop: do nothing more.
 
 ## Round 1
 

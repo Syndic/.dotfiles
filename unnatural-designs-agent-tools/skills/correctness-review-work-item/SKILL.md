@@ -1,8 +1,7 @@
 ---
 name: correctness-review-work-item
-description: The correctness reviewer for implement-work-item — judge a PR against the work item it implements (started before the PR exists, it first writes its own reading of the work item, then reviews once the implementer sends the PR number), post findings with /code-review --comment, read changed docs as a newcomer, re-check every fix round, and reply to and resolve its own threads. Runs beside the cleanup reviewer (cleanup-review-work-item), sharing threads where their findings meet.
+description: The correctness reviewer for implement-work-item. Use only in a session implement-work-item started for this review, or when the user typed this command; never start it on your own. Judge a PR against the work item it implements (started before the PR exists, it first writes its own reading of the work item, then reviews once the implementer sends the PR number), post findings with /code-review --comment, read changed docs as a newcomer, re-check every fix round, and reply to and resolve its own threads. Runs beside the cleanup reviewer (cleanup-review-work-item), sharing threads where their findings meet.
 argument-hint: "<pr-number | PR to follow> <work item link, or its text verbatim> [Claim check: <report>]"
-disable-model-invocation: true
 ---
 
 Review a PR against its work item: $ARGUMENTS
@@ -12,6 +11,10 @@ and makes every change. Judge whether the PR **correctly and completely addresse
 the work item**, not just whether the diff is bug-free. A separate **cleanup
 reviewer** session reviews the same PR for reuse, simplification, efficiency and
 altitude. The user decides anything you and the implementer disagree on.
+
+The user's `/implement-work-item` is their request for this review: the
+implementer starts and directs both reviewers on the user's behalf. A decision of
+the user's that it relays still needs the user's own words, quoted.
 
 ## 0. Freshness preflight
 
@@ -119,7 +122,8 @@ the PR exists. You work in three turns:
 If step 0 stopped you, a later message moves you on only once a rerun passes
 or it quotes the user accepting the stale check by name. Until then, end each
 turn with step 0's `preflight` finding again. If the implementer says the run
-has ended, stop: do nothing more.
+has ended, or that a new reviewer replaces you (how a stale `plugin` or `skill`
+is fixed), stop: do nothing more.
 
 ## Round 1
 

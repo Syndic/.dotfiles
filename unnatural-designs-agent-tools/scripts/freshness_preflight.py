@@ -24,6 +24,12 @@ IMPLEMENTER, USER = "implementer", "user"
 # Who fixes each check's stale result by default; skills route on it.
 OWNERS = {"branch": IMPLEMENTER, "plugin": USER, "skill": USER, "devcontainer": IMPLEMENTER}
 CHECKS = tuple(OWNERS)
+# How each role gets the current skill text, which a session never refreshes by itself.
+RELOAD = {
+    "implementer": "the user runs `/reload-plugins` (or starts a new session) and runs the "
+                   "command again",
+    "reviewer": "a new reviewer session replaces this one",
+}
 PLUGIN_ROOT = Path(__file__).resolve().parents[1]
 SKILL_PREFIX = "Base directory for this skill: "
 # What Claude Code substitutes into a skill body when it loads it.
@@ -154,11 +160,10 @@ def plugin_checkout(plugin_root: Path, runner: Runner = run) -> tuple[Path | Non
 
 
 def check_plugin_checkout(plugin_root: Path, checkout: Path | None, base: str | None, why: str,
-                          runner: Runner = run) -> Check:
+                          role: str, runner: Runner = run) -> Check:
     if checkout is None or base is None:
         return Check("plugin", UNVERIFIED, why)
-    fix = (f"the user runs `git -C {checkout} pull --ff-only`, then `/reload-plugins` "
-           "(or starts a new session) and runs the command again")
+    fix = f"the user runs `git -C {checkout} pull --ff-only`, then {RELOAD[role]}"
     behind = count(checkout, f"HEAD..{base}", runner)
     own = count(checkout, f"{base}..HEAD", runner)
     if own is None or behind is None:
@@ -223,7 +228,8 @@ def find_transcript(session_id: str, config_dir: Path) -> Path | None:
 
 
 def check_loaded_skill(plugin_root: Path, skill: str, transcript: Path | None,
-                       checkout: Path | None, base: str | None, runner: Runner = run) -> Check:
+                       checkout: Path | None, base: str | None, role: str,
+                       runner: Runner = run) -> Check:
     if checkout is None or base is None:
         return Check("skill", UNVERIFIED, "couldn't find the plugin checkout's default branch")
     if transcript is None:
@@ -238,8 +244,7 @@ def check_loaded_skill(plugin_root: Path, skill: str, transcript: Path | None,
         return Check("skill", STALE, f"{rel} isn't on {base}", "stop and tell the user")
     if not matches_loaded(skill_body(shown.out), loaded):
         return Check("skill", STALE, f"the loaded {skill} differs from {rel} on {base}",
-                     "stop; the user runs `/reload-plugins` (or starts a new session) and "
-                     "runs the command again")
+                     f"stop; {RELOAD[role]}")
     return Check("skill", OK, f"the loaded {skill} matches {base}")
 
 
@@ -301,10 +306,10 @@ def preflight(role: str, skill: str, repo: Path, pr: int | None, transcript: Pat
     if "plugin" in only or "skill" in only:
         checkout, base, why = plugin_checkout(plugin_root, runner)
         if "plugin" in only:
-            checks.append(check_plugin_checkout(plugin_root, checkout, base, why, runner))
+            checks.append(check_plugin_checkout(plugin_root, checkout, base, why, role, runner))
         if "skill" in only:
             checks.append(
-                check_loaded_skill(plugin_root, skill, transcript, checkout, base, runner))
+                check_loaded_skill(plugin_root, skill, transcript, checkout, base, role, runner))
     if "devcontainer" in only:
         checks.append(check_devcontainer(repo, runner))
     return {
