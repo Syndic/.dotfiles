@@ -50,7 +50,9 @@ plugin README's "Reviewing a work item" says why).
      your paraphrase, plan or summary: the reviewers exist to catch a misreading,
      and your words would carry it over. Both reviewers get the same handoff;
      step 1.6 sends the rest of it, and step 3.1 the PR.
-   - `background` (80+ characters): the repo's conventions, and that the user
+   - `background` (80+ characters): that the user's `/implement-work-item`
+     started this session for this review, so it should load the skill its task
+     names with the `Skill` tool; the repo's conventions; and that the user
      decides disagreements. Leave out the work and your approach.
 
    If the app refuses a start, propose that session with
