@@ -188,8 +188,8 @@ the implementer quotes the user's words to the reviewers.
   without `--pr` skips this check, since there is no PR head to compare yet.
 - **`plugin`** (`user`-owned). The checkout the running plugin was loaded from must be at its
   remote's default branch after a fetch, with no local changes in the plugin folder. The fix
-  is the user's: `git pull --ff-only`, then `/reload-plugins` or a new session (for a reviewer,
-  its replacement). The skill never pulls it, because it is the user's live install.
+  is the user's: `git pull --ff-only`, then a new session. The skill never pulls it, because it
+  is the user's live install.
 - **`skill`** (`user`-owned). The body this session loaded for the running skill must match
   its `SKILL.md` on that default branch. The script reads the load from the session's
   transcript (`$CLAUDE_CODE_SESSION_ID` under `$CLAUDE_CONFIG_DIR/projects/`, default

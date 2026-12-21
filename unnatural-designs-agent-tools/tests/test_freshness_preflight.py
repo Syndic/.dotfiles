@@ -163,9 +163,9 @@ def test_reviewer_branch_is_unverified_without_gh(origin: Path) -> None:
 # --------------------------------------------------------------------------- #
 
 
-def plugin_check(plugin_root: Path, role: str = "implementer") -> fp.Check:
+def plugin_check(plugin_root: Path) -> fp.Check:
     checkout, base, why = fp.plugin_checkout(plugin_root)
-    return fp.check_plugin_checkout(plugin_root, checkout, base, why, role)
+    return fp.check_plugin_checkout(plugin_root, checkout, base, why)
 
 
 @pytest.fixture
@@ -186,15 +186,7 @@ def test_plugin_checkout_behind_stops_and_tells_the_user_to_pull(origin: Path,
     check = plugin_check(plugin)
     assert (check.status, check.owner) == (fp.STALE, fp.USER)
     assert "1 commit(s) behind origin/main" in check.detail
-    assert "pull --ff-only" in check.action and "/reload-plugins" in check.action
-
-
-def test_stale_plugin_checkout_has_a_reviewer_replaced(origin: Path, plugin: Path) -> None:
-    push_upstream(origin, "later")
-    check = plugin_check(plugin, "reviewer")
-    assert (check.status, check.owner) == (fp.STALE, fp.USER)
-    assert "pull --ff-only" in check.action and "new reviewer session" in check.action
-    assert "/reload-plugins" not in check.action
+    assert "pull --ff-only" in check.action and "a new session" in check.action
 
 
 def test_plugin_checkout_ahead_is_stale(plugin: Path) -> None:
@@ -223,7 +215,7 @@ def test_plugin_checkout_is_unverified_when_the_fetch_fails(origin: Path, plugin
 def test_plugin_checkout_is_unverified_when_the_default_branch_does_not_resolve(
         plugin: Path) -> None:
     checkout, _, _ = fp.plugin_checkout(plugin)
-    check = fp.check_plugin_checkout(plugin, checkout, "origin/ghost", "", "implementer")
+    check = fp.check_plugin_checkout(plugin, checkout, "origin/ghost", "")
     assert check.status == fp.UNVERIFIED
 
 
@@ -246,10 +238,9 @@ def transcript_with(tmp_path: Path, *loads: tuple[Path, str]) -> Path:
     return path
 
 
-def skill_check(plugin: Path, transcript: Path | None,
-                role: str = "implementer") -> fp.Check:
+def skill_check(plugin: Path, transcript: Path | None) -> fp.Check:
     checkout, base, _ = fp.plugin_checkout(plugin)
-    return fp.check_loaded_skill(plugin, "demo", transcript, checkout, base, role)
+    return fp.check_loaded_skill(plugin, "demo", transcript, checkout, base)
 
 
 def test_loaded_skill_matching_the_default_branch_is_ok(tmp_path: Path, plugin: Path) -> None:
@@ -264,10 +255,7 @@ def test_loaded_skill_older_than_the_default_branch_is_stale(tmp_path: Path, ori
     git(plugin.parent, "pull", "-q", "--ff-only")
     check = skill_check(plugin, transcript)
     assert (check.status, check.owner) == (fp.STALE, fp.USER)
-    assert "/reload-plugins" in check.action
-    reviewer = skill_check(plugin, transcript, "reviewer")
-    assert (reviewer.status, reviewer.owner) == (fp.STALE, fp.USER)
-    assert "new reviewer session" in reviewer.action and "/reload-plugins" not in reviewer.action
+    assert "a new session" in check.action
 
 
 def test_loaded_skill_uses_the_latest_load(tmp_path: Path, plugin: Path) -> None:
