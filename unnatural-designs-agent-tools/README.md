@@ -44,9 +44,10 @@ unchanged.
 their frontmatter makes Claude Code refuse a `Skill` call for them. The first starts sessions
 and opens a PR, and the second deletes things, so each runs only when the user types it.
 
-The two reviewer skills must not carry that flag. `start_session` delivers a reviewer's command
-as text inside the new session's first message, not as a typed command, so the reviewer loads
-its skill with the `Skill` tool. Each reviewer's `description` limits when it runs instead.
+The two reviewer skills must not carry that flag. `implement-work-item` starts each reviewer with
+`start_session`, the Claude desktop app's tool for starting another session. It delivers the
+reviewer's command as text inside the new session's first message, not as a typed command, so the
+reviewer loads its skill with the `Skill` tool. Each reviewer's `description` limits when it runs instead.
 
 ## Reviewing a work item
 
