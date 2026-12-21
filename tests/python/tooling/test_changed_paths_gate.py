@@ -60,7 +60,7 @@ def _environ(tmp_path: Path, event_name: str, event: dict) -> dict:
             "GITHUB_OUTPUT": str(output)}
 
 
-def _run(repo: Path, tmp_path: Path, event_name: str, event: dict, capsys) -> tuple[int, str, str]:
+def _run(tmp_path: Path, event_name: str, event: dict, capsys) -> tuple[int, str, str]:
     environ = _environ(tmp_path, event_name, event)
     code = main(["--output", "run", *PATTERNS], environ)
     return code, Path(environ["GITHUB_OUTPUT"]).read_text(), capsys.readouterr().out
@@ -82,7 +82,7 @@ def _pr(base: str) -> dict:
 def test_pull_request_diffs_against_the_base(repo, tmp_path, capsys, files, expected) -> None:
     base = _git(repo, "rev-parse", "HEAD")
     _commit(repo, files, "change")
-    code, output, out = _run(repo, tmp_path, "pull_request", _pr(base), capsys)
+    code, output, out = _run(tmp_path, "pull_request", _pr(base), capsys)
     assert (code, output) == (0, f"run={expected}\n")
     assert f"run={expected}" in out
     for path in files if expected == "true" else ():
@@ -93,7 +93,7 @@ def test_rename_out_of_a_pattern_matches(repo, tmp_path, capsys) -> None:
     base = _git(repo, "rev-parse", "HEAD")
     _git(repo, "mv", "roles/a/tasks/main.yml", "elsewhere.yml")
     _git(repo, "commit", "-q", "-m", "move")
-    assert _run(repo, tmp_path, "pull_request", _pr(base), capsys)[:2] == (0, "run=true\n")
+    assert _run(tmp_path, "pull_request", _pr(base), capsys)[:2] == (0, "run=true\n")
 
 
 def test_diff_is_from_the_merge_base(repo, tmp_path, capsys) -> None:
@@ -105,7 +105,7 @@ def test_diff_is_from_the_merge_base(repo, tmp_path, capsys) -> None:
     base = _commit(repo, {"phase2.py": ""}, "base moves on")
     _git(repo, "checkout", "-q", "pr")
     assert fork != base
-    assert _run(repo, tmp_path, "pull_request", _pr(base), capsys)[:2] == (0, "run=false\n")
+    assert _run(tmp_path, "pull_request", _pr(base), capsys)[:2] == (0, "run=false\n")
 
 
 @pytest.mark.parametrize(("files", "expected"), [
@@ -116,7 +116,7 @@ def test_push_diffs_against_the_commit_before(repo, tmp_path, capsys, files, exp
     before = _git(repo, "rev-parse", "HEAD")
     _commit(repo, files, "change")
     event = {"before": before}
-    assert _run(repo, tmp_path, "push", event, capsys)[:2] == (0, f"run={expected}\n")
+    assert _run(tmp_path, "push", event, capsys)[:2] == (0, f"run={expected}\n")
 
 
 @pytest.mark.parametrize(("event_name", "event"), [
@@ -126,7 +126,7 @@ def test_push_diffs_against_the_commit_before(repo, tmp_path, capsys, files, exp
 ])
 def test_no_base_does_the_work(repo, tmp_path, capsys, event_name, event) -> None:
     _commit(repo, {"README.md": "y\n"}, "unmatched change")
-    code, output, out = _run(repo, tmp_path, event_name, event, capsys)
+    code, output, out = _run(tmp_path, event_name, event, capsys)
     assert (code, output) == (0, "run=true\n")
     assert "no base to diff against" in out
 
