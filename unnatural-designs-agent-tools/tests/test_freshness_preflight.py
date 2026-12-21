@@ -186,7 +186,7 @@ def test_plugin_checkout_behind_stops_and_tells_the_user_to_pull(origin: Path,
     check = plugin_check(plugin)
     assert (check.status, check.owner) == (fp.STALE, fp.USER)
     assert "1 commit(s) behind origin/main" in check.detail
-    assert "pull --ff-only" in check.action and "/reload-plugins" in check.action
+    assert "pull --ff-only" in check.action and "a new session" in check.action
 
 
 def test_plugin_checkout_ahead_is_stale(plugin: Path) -> None:
@@ -255,7 +255,7 @@ def test_loaded_skill_older_than_the_default_branch_is_stale(tmp_path: Path, ori
     git(plugin.parent, "pull", "-q", "--ff-only")
     check = skill_check(plugin, transcript)
     assert (check.status, check.owner) == (fp.STALE, fp.USER)
-    assert "/reload-plugins" in check.action
+    assert "a new session" in check.action
 
 
 def test_loaded_skill_uses_the_latest_load(tmp_path: Path, plugin: Path) -> None:

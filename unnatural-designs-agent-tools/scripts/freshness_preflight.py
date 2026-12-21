@@ -157,8 +157,8 @@ def check_plugin_checkout(plugin_root: Path, checkout: Path | None, base: str | 
                           runner: Runner = run) -> Check:
     if checkout is None or base is None:
         return Check("plugin", UNVERIFIED, why)
-    fix = (f"the user runs `git -C {checkout} pull --ff-only`, then `/reload-plugins` "
-           "(or starts a new session) and runs the command again")
+    fix = (f"the user runs `git -C {checkout} pull --ff-only`, then a new session loads the "
+           "current skill")
     behind = count(checkout, f"HEAD..{base}", runner)
     own = count(checkout, f"{base}..HEAD", runner)
     if own is None or behind is None:
@@ -238,8 +238,7 @@ def check_loaded_skill(plugin_root: Path, skill: str, transcript: Path | None,
         return Check("skill", STALE, f"{rel} isn't on {base}", "stop and tell the user")
     if not matches_loaded(skill_body(shown.out), loaded):
         return Check("skill", STALE, f"the loaded {skill} differs from {rel} on {base}",
-                     "stop; the user runs `/reload-plugins` (or starts a new session) and "
-                     "runs the command again")
+                     "stop; a new session loads the current skill")
     return Check("skill", OK, f"the loaded {skill} matches {base}")
 
 
