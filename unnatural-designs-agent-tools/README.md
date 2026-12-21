@@ -46,8 +46,7 @@ and opens a PR, and the second deletes things, so each runs only when the user t
 
 The two reviewer skills must not carry that flag. `start_session` delivers a reviewer's command
 as text inside the new session's first message, not as a typed command, so the reviewer loads
-its skill with the `Skill` tool. Each reviewer's `description` limits it instead: it runs only in
-a session `implement-work-item` started, or when the user typed its command.
+its skill with the `Skill` tool. Each reviewer's `description` limits when it runs instead.
 
 ## Reviewing a work item
 
