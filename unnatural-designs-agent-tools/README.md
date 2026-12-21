@@ -161,8 +161,7 @@ each with the `owner` of its fix, `implementer` or `user`. The skills route on t
   anything themselves. The implementer fixes an `implementer`-owned one without involving
   the user and has the reviewer run its preflight again. Anything `user`-owned, or that the
   implementer can't explain or fix, goes to the user. Once the user has dealt with a stale
-  `plugin` or `skill`, the implementer replaces that reviewer with a new session, which loads
-  the current skill, and gives it the same handoff.
+  `plugin` or `skill`, the implementer replaces that reviewer with a new session.
 
 A session keeps the skill text it loaded. Calling the skill again returns that same text, even
 after its `SKILL.md` changes, until the user runs `/reload-plugins` in that session. So a message
