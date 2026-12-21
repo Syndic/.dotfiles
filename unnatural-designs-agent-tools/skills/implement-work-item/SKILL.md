@@ -58,10 +58,12 @@ plugin README's "Reviewing a work item" says why).
    If the app refuses a start, propose that session with
    `initiation: "own_initiative"` and the same `prompt` and `background`, and
    tell the user in one line the app's reason and that they need to start it
-   from the card. Once a card-started reviewer's session exists, send it every
-   handoff message the other reviewer has had (step 1.6's, and step 3.1's if it
-   has run). Don't wait for the reviewers: each runs its own plugin and skill
-   checks, then waits for step 1.6.
+   from the card. Once a card-started reviewer's session exists, **catch it
+   up**: send it everything the reviewers have been sent so far. That's step
+   1.6's message, step 3.1's with the PR's current head SHA, any later round or
+   user decision, and, for the cleanup reviewer, that the correctness reviewer's
+   Round 1 has ended. Don't wait for the reviewers: each runs its own plugin and
+   skill checks, then waits for step 1.6.
 2. **Run the freshness preflight:**
 
    ```
@@ -217,8 +219,8 @@ characters), handle what woke you, then check step 5's condition:
   preflight or `Reading:` turn; after it, it's waiting on its own subagent).
   That isn't a verdict: wait.
 - **The cleanup reviewer's turn ended with `Not posted yet`.** That isn't its
-  Round 1 verdict. If you've already sent it the Round 1 message, send it again;
-  otherwise wait.
+  Round 1 verdict. If the correctness reviewer's Round 1 has ended, send it the
+  message saying so, even if you already have; otherwise wait.
 - **A reviewer's verdict for the current round came in.** If the other's hasn't,
   end your turn and wait. Once both are in:
   1. Decide each finding, from either reviewer, on its merits, never by
@@ -253,10 +255,10 @@ characters), handle what woke you, then check step 5's condition:
     can't refresh the skill it loaded (the plugin README's "Freshness preflight"
     says why). `SendMessage` it that a new reviewer replaces it and it should
     stop, then start the new one as step 0.1 says, in the turn the user's reply
-    started. Send it every handoff message already sent (step 1.6's, and step
-    3.1's if it has run), and use its id from then on. When only `skill` is
-    stale there's nothing for the user to fix: ask for their go-ahead, since the
-    start needs a turn their message began;
+    started. Catch it up as step 0.1 says for a card-started one, and use its id
+    from then on. When only `skill` is stale there's nothing for the user to
+    fix: ask for their go-ahead, since the start needs a turn their message
+    began;
   - otherwise, message that reviewer to run its preflight again and, once it
     has the PR, redo Round 1.
 - **Both verdicts are `AGREE`, but a thread waits on a joiner.** Once the joiner
