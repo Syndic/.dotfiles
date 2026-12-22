@@ -922,7 +922,7 @@ Three scenarios under `roles/homebrew/molecule/`, all sharing a single
 base image built locally by `./tests/run molecule` from
 `roles/homebrew/molecule/Dockerfile` and tagged
 `dotfiles-homebrew-molecule:local`. The image bakes Linuxbrew + a
-pre-installed `hello` formula; building it cold costs ~5 min, but the
+pre-installed `hello` formula; building it cold takes about a minute, but the
 docker layer cache makes rebuilds near-free locally, and CI pulls a
 published copy (below). Each scenario references the tag with
 `pre_build_image: true`.
