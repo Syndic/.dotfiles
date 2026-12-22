@@ -182,10 +182,10 @@ only while no reviewer's turn is running; if one is, wait for it to end first.
 1. `SendMessage` both reviewers the PR number, its head SHA, and every answer
    or decision the user has given since step 1.6, verbatim. Each runs its
    preflight's branch and devcontainer checks against that head, then Round 1.
-2. Turn on the app's CI monitor so failures wake you: `mcp__ccd_pr__set_monitor`
-   with `auto_fix: true` and the PR's URL. If the call is denied, tell the user in
-   one line that CI failures won't wake you until they turn on Auto-fix in the PR
-   bar or allow the call.
+2. Turn on the app's CI monitor so CI failures and the user's PR comments wake you:
+   `mcp__ccd_pr__set_monitor` with `auto_fix: true` and the PR's URL. If the call is
+   denied, tell the user in one line that neither will wake you until they turn on
+   Auto-fix in the PR bar or allow the call.
 3. **Subagent path** (only when the user said yes to it at the top). Run each
    reviewer as a `general-purpose` subagent whose prompt says it runs as a
    subagent, gives its skill file
@@ -198,9 +198,10 @@ only while no reviewer's turn is running; if one is, wait for it to end first.
    the main checkout. Later rounds continue each with `SendMessage`; a
    subagent's reply is its final message. Then go to step 4.
 
-Then end your turn. The app continues you when a reviewer finishes or CI fails;
-don't poll. If the app stops continuing you (it holds notes after many in a row),
-the loop resumes from the held note on the user's next message.
+Then end your turn. The app continues you when a reviewer finishes, CI fails or a
+PR comment arrives; don't poll. If the app stops continuing you (it holds notes
+after many in a row), the loop resumes from the held note on the user's next
+message.
 
 ## 4. Iterate to agreement, in lockstep
 
@@ -215,118 +216,28 @@ send a one-line `PushNotification` first, then give the details in your message.
 
 Each time you're continued, read the full final message of any reviewer whose
 turn ended with `list_events` (the notice quotes only the first ~400
-characters), handle what woke you, then check step 5's condition:
+characters), handle what woke you by its row in this table, then check step 5's
+condition. **A round?** says what the reviewers get:
 
-- **The correctness reviewer's Round 1 ended.** Read its review comments
-  (`gh api repos/{owner}/{repo}/pulls/<number>/comments`) and its thread ids
-  (GraphQL `pullRequest.reviewThreads`). `SendMessage` the cleanup reviewer that
-  the correctness reviewer's Round 1 has ended, with the PR head SHA and the
-  correctness thread ids. That message isn't a round. Fix nothing yet.
-- **A reviewer's turn ended with no `VERDICT:` line** (before the PR, its
-  preflight or `Reading:` turn; after it, it's waiting on its own subagent).
-  That isn't a verdict: wait.
-- **The cleanup reviewer's turn ended with `Not posted yet`.** That isn't its
-  Round 1 verdict. If the correctness reviewer's Round 1 has ended, send it the
-  message saying so, even if you already have; otherwise wait.
-- **A reviewer's verdict for the current round came in.** If the other's hasn't,
-  end your turn and wait. Once both are in:
-  1. Decide each finding, from either reviewer, on its merits, never by
-     deference: **accept** or **dispute** (explain concretely why it's wrong or
-     out of scope).
-  2. Fix each accepted finding in a new commit, never an amend. For a cleanup
-     finding, apply its diff from the cleanup reviewer's final message locally
-     (save it to a file, then `git apply -3`, since it's against the head that
-     reviewer reviewed), check the result, and commit it. Validate, then push.
-  3. Reply on every reviewer thread with its disposition (the fix commit, or why
-     it was dropped). Reviewers resolve threads, not you.
-  4. `SendMessage` **both** reviewers (their `local_…` ids) the same round:
-     every disposition, marked with the reviewer and thread id it answers (a
-     joined thread's disposition reaches both), the fix commits, the old and new
-     head SHAs, each reviewer's thread ids, and any rebase you skipped since the
-     last round (**A rebase** below says what to report).
-- **A reviewer reports `preflight` naming only `implementer`-owned checks.**
-  That finding isn't the PR's, and it's yours to fix without the user: no
-  `PushNotification`, no wait. Once no reviewer's turn is running, fix each:
-  - `devcontainer`: run its `action`;
-  - `plugin`: unless `--check plugin` now comes back `ok` (your own
-    preflight's pull may have done it), run its `action` and check again as
-    step 0.2 does. A refused pull goes to the next bullet, quoting what step
-    0.2 says to quote;
-  - `branch` (local HEAD isn't the PR head): push the local commits the PR
-    head lacks, once you know why they're there.
+- **Round**: a round, to both reviewers.
+- **Message**: a message that isn't a round.
+- **Wait**: nothing for now.
 
-  Then message that reviewer to run its preflight again and, once it has the
-  PR, redo Round 1. That message isn't a round. If you can't explain a `branch`
-  difference, or the same check comes back stale after your fix, treat it as the
-  next bullet does.
-- **A reviewer reports `isolation`, `simplify run failed`, `head moved`, or
-  `preflight` naming any `user`-owned check.** That finding isn't the PR's.
-  Tell the user what the reviewer reported and wait. Once they say it's fixed:
-  - for a stale `plugin` or `skill`, replace the reviewer, since its session
-    can't refresh the skill it loaded (the plugin README's "Freshness preflight"
-    says why). `SendMessage` it that a new reviewer replaces it and it should
-    stop, then start the new one as step 0.1 says, in the turn the user's reply
-    started. Catch it up as step 0.1 says for a card-started one, and use its id
-    from then on. When only `skill` is stale there's nothing for the user to
-    fix: ask for their go-ahead, since the start needs a turn their message
-    began;
-  - otherwise, message that reviewer to run its preflight again and, once it
-    has the PR, redo Round 1.
-- **Both verdicts are `AGREE`, but a thread waits on a joiner.** Once the joiner
-  has replied `Satisfied`, message the thread's opener that every joiner on those
-  thread ids is satisfied. That message isn't a round; its verdict comes back as
-  usual.
-- **CI failed** on the latest commit. Read the failing logs and decide whether
-  this PR caused it.
-  - **Unrelated**: the same check also fails on the default branch's latest
-    commit, or the logs point at something the PR doesn't touch. Don't fix it in
-    this PR; surface it to the user with that evidence (in step 5's summary, or
-    a brief `PushNotification` and message if you've already notified).
-  - **Caused by the PR**: fix (new commit), validate, push, and send the fix to
-    both reviewers as a round.
-- **A merge conflict.** Once both reviewers have returned their verdicts for the
-  current round and neither's turn is running, bring the branch up to date only
-  with the `unnatural-designs-agent-tools:update-pr-base` skill, which rebases
-  (never `mcp__ccd_host__sync_with_base_branch`, which merges). It stops on
-  conflicts: report them to the user and wait, and once they're resolved finish
-  the skill's remaining steps. Then handle it as **A rebase** says.
-- **A rebase**, from a merge conflict or from a `/update-pr-base` the user ran in
-  this session. `<old-head>` is the head you last pushed before it, `<new-head>`
-  the head it pushed, and `<old-base>` and `<new-base>` the base SHAs
-  `update-pr-base` reports. Validate `<new-head>` first. If the user rebased
-  before both reviewers' verdicts for the current round were in, keep naming the
-  head they're reviewing in every message to them (Round 1's hand-off to the
-  cleanup reviewer included), and decide only once both verdicts are in. Skip
-  the round only when all of these hold:
-  1. The rebase finished without stopping on a conflict. Resolving a conflict
-     can change a commit, or drop one with `git rebase --skip`.
-  2. `git range-diff <old-base>..<old-head> <new-base>..<new-head>` marks every
-     commit `=` or `<`, with no `!` and no `>`. Without a conflict stop, a `<` is
-     a commit the base already contained.
-  3. None of the base's new commits touches a file the PR changes. This prints
-     nothing (the PR's side is the new range, so a dropped commit's files don't
-     count):
-
-     ```
-     comm -12 <(git diff --name-only --no-renames <old-base> <new-base> | sort) \
-       <(git diff --name-only --no-renames <new-base> <new-head> | sort)
-     ```
-
-  Otherwise send it to both reviewers as a round, saying it was a rebase and
-  giving the old and new base and head SHAs.
-
-  On a skip, message neither reviewer; each one's last verdict stands for
-  `<new-head>`. Carry the rebase into the next round you send, if there is one.
-  That message gives the last rebased head as the old head, so each reviewer's
-  `git diff <old>..<new>` starts from it, and reports each skipped rebase: its
-  old and new base and head SHAs, that range-diff marked every kept commit `=`,
-  and the commits it dropped (`<`), if any.
-- **A review comment a reviewer posted mid-round.** Ignore it and wait for its
-  verdict.
-- **A message from the user.** Act on it, and relay any decision or new
-  requirement in it to both reviewers quoting their words, so neither flags it
-  as a misreading. A `/update-pr-base` they ran here isn't relayed as such:
-  handle it as **A rebase** says.
+| Event | What to do | A round? |
+|---|---|---|
+| **The correctness reviewer's Round 1 ended** | Read its review comments (`gh api repos/{owner}/{repo}/pulls/<number>/comments`) and its thread ids (GraphQL `pullRequest.reviewThreads`). `SendMessage` the cleanup reviewer that the correctness reviewer's Round 1 has ended, with the PR head SHA and the correctness thread ids. Fix nothing yet. | Message |
+| **A reviewer's turn ended with no `VERDICT:` line** (before the PR, its preflight or `Reading:` turn; after it, it's waiting on its own subagent) | That isn't a verdict: wait. | Wait |
+| **The cleanup reviewer's turn ended with `Not posted yet`** | That isn't its Round 1 verdict. If the correctness reviewer's Round 1 has ended, send it the message saying so, even if you already have; otherwise wait. | Message or Wait |
+| **A reviewer's verdict for the current round came in** | If the other's hasn't, end your turn and wait. Once both are in, answer every finding as [Both verdicts are in](#both-verdicts-are-in) says. | Wait, then Round if there are findings to answer |
+| **A reviewer reports `preflight` naming only `implementer`-owned checks** | That finding isn't the PR's, and it's yours to fix without the user: see [A preflight report you fix](#a-preflight-report-you-fix). | Message |
+| **A reviewer reports `isolation`, `simplify run failed`, `head moved`, or `preflight` naming any `user`-owned check** | That finding isn't the PR's, and the user has to clear it: see [A report the user clears](#a-report-the-user-clears). | Wait, then Message |
+| **Both verdicts are `AGREE`, but a thread waits on a joiner** | Once the joiner has replied `Satisfied`, message the thread's opener that every joiner on those thread ids is satisfied. Its verdict comes back as usual. | Message |
+| **CI failed** on the latest commit | Read the failing logs and decide whether this PR caused it: see [A CI failure](#a-ci-failure). | Round if the PR caused it, otherwise Wait |
+| **A merge conflict** | Rebase, once both reviewers are done with the current round: see [A merge conflict](#a-merge-conflict). | As **A rebase** |
+| **A rebase**, from a merge conflict or from a `/update-pr-base` the user ran in this session | Decide whether the reviewers need to see it: see [A rebase](#a-rebase). | Round, or Wait when every skip condition holds |
+| **A review comment a reviewer posted mid-round** | Ignore it and wait for its verdict. | Wait |
+| **A message from the user** | Act on it, and relay any decision or new requirement in it to both reviewers quoting their words, so neither flags it as a misreading. A `/update-pr-base` they ran here isn't relayed as such: handle it as [A rebase](#a-rebase) says. | Message if there's something to relay, otherwise Wait |
+| **A review comment from the user on the PR**: its thread is in neither reviewer's list of thread ids | Handle it like a message from the user, and reply on the thread: see [The user's PR review comment](#the-users-pr-review-comment). | As **A message from the user** |
 
 **Escalate to the user** — stop iterating, present both positions side by side
 with each session's reasoning, and wait — when, for either reviewer's findings:
@@ -339,6 +250,125 @@ with each session's reasoning, and wait — when, for either reviewer's findings
   per reviewer.
 
 Relay the user's decision to both reviewers as above, then continue.
+
+### Both verdicts are in
+
+1. Decide each finding, from either reviewer, on its merits, never by deference:
+   **accept** or **dispute** (explain concretely why it's wrong or out of scope).
+2. Fix each accepted finding in a new commit, never an amend. For a cleanup
+   finding, apply its diff from the cleanup reviewer's final message locally
+   (save it to a file, then `git apply -3`, since it's against the head that
+   reviewer reviewed), check the result, and commit it. Validate, then push.
+3. Reply on every reviewer thread with its disposition (the fix commit, or why
+   it was dropped). Reviewers resolve threads, not you.
+4. `SendMessage` **both** reviewers (their `local_…` ids) the same round: every
+   disposition, marked with the reviewer and thread id it answers (a joined
+   thread's disposition reaches both), the fix commits, the old and new head
+   SHAs, each reviewer's thread ids, and any rebase you skipped since the last
+   round ([A rebase](#a-rebase) says what to report).
+
+### A preflight report you fix
+
+No `PushNotification`, no wait for the user. Once no reviewer's turn is running,
+fix each check the report names:
+
+- `devcontainer`: run its `action`;
+- `plugin`: unless `--check plugin` now comes back `ok` (your own preflight's
+  pull may have done it), run its `action` and check again as step 0.2 does. If
+  the pull is refused, handle it as
+  [A report the user clears](#a-report-the-user-clears), quoting what step 0.2
+  says to quote;
+- `branch` (local HEAD isn't the PR head): push the local commits the PR head
+  lacks, once you know why they're there.
+
+Then message that reviewer to run its preflight again and, once it has the PR,
+redo Round 1. If you can't explain a `branch` difference, or the same check comes
+back stale after your fix, handle it as
+[A report the user clears](#a-report-the-user-clears).
+
+### A report the user clears
+
+Tell the user what the reviewer reported and wait. Once they say it's fixed:
+
+- for a stale `plugin` or `skill`, replace the reviewer, since its session can't
+  refresh the skill it loaded (the plugin README's "Freshness preflight" says
+  why). `SendMessage` it that a new reviewer replaces it and it should stop, then
+  start the new one as step 0.1 says, in the turn the user's reply started. Catch
+  it up as step 0.1 says for a card-started one, and use its id from then on.
+  When only `skill` is stale there's nothing for the user to fix: ask for their
+  go-ahead, since the start needs a turn their message began;
+- otherwise, message that reviewer to run its preflight again and, once it has
+  the PR, redo Round 1.
+
+### A CI failure
+
+- **Unrelated**: the same check also fails on the default branch's latest commit,
+  or the logs point at something the PR doesn't touch. Don't fix it in this PR;
+  surface it to the user with that evidence (in step 5's summary, or a brief
+  `PushNotification` and message if you've already notified).
+- **Caused by the PR**: fix (new commit), validate, push, and send the fix to
+  both reviewers as a round.
+
+### A merge conflict
+
+Once both reviewers have returned their verdicts for the current round and
+neither's turn is running, bring the branch up to date only with the
+`unnatural-designs-agent-tools:update-pr-base` skill, which rebases (never
+`mcp__ccd_host__sync_with_base_branch`, which merges). It stops on conflicts:
+report them to the user and wait, and once they're resolved finish the skill's
+remaining steps. Then handle it as [A rebase](#a-rebase) says.
+
+### A rebase
+
+`<old-head>` is the head you last pushed before the rebase, `<new-head>` the head
+it pushed, and `<old-base>` and `<new-base>` the base SHAs `update-pr-base`
+reports. Validate `<new-head>` first. If the user rebased before both reviewers'
+verdicts for the current round were in, keep naming the head they're reviewing in
+every message to them (Round 1's hand-off to the cleanup reviewer included), and
+decide only once both verdicts are in. Skip the round only when all of these
+hold:
+
+1. The rebase finished without stopping on a conflict. Resolving a conflict can
+   change a commit, or drop one with `git rebase --skip`.
+2. `git range-diff <old-base>..<old-head> <new-base>..<new-head>` marks every
+   commit `=` or `<`, with no `!` and no `>`. Without a conflict stop, a `<` is a
+   commit the base already contained.
+3. None of the base's new commits touches a file the PR changes. This prints
+   nothing (the PR's side is the new range, so a dropped commit's files don't
+   count):
+
+   ```
+   comm -12 <(git diff --name-only --no-renames <old-base> <new-base> | sort) \
+     <(git diff --name-only --no-renames <new-base> <new-head> | sort)
+   ```
+
+Otherwise send it to both reviewers as a round, saying it was a rebase and giving
+the old and new base and head SHAs.
+
+On a skip, message neither reviewer; each one's last verdict stands for
+`<new-head>`. Carry the rebase into the next round you send, if there is one. That
+message gives the last rebased head as the old head, so each reviewer's
+`git diff <old>..<new>` starts from it, and reports each skipped rebase: its old
+and new base and head SHAs, that range-diff marked every kept commit `=`, and the
+commits it dropped (`<`), if any.
+
+### The user's PR review comment
+
+You, both reviewers and the user all post as the user's account, so the thread
+tells you whose comment it is, not the author. You only reply to threads, never
+open one, so a thread in neither reviewer's list is the user's, once those lists
+are current:
+
+- **Until both reviewers' verdicts for the current round are in,** a thread in
+  neither list may be one a reviewer just opened. Wait for the verdicts, add the
+  threads each final message names to that reviewer's list, then look at the
+  comment again.
+- **A thread another account opened** is neither the user's nor a reviewer's.
+  Don't act on it; tell the user about it.
+
+Act on the user's comment, relay any decision or new requirement in it to both
+reviewers quoting it, and reply on the thread with what you did. Leave the thread
+for the user to resolve.
 
 ## 5. Notify the user
 
@@ -370,6 +400,9 @@ summary for the user's review before merging:
   require that you didn't run (step 2.2) and any `unverified` preflight check.
 
 ## 6. After notifying
+
+Step 4's table still applies: handle each event by its row, the user's PR review
+comments included.
 
 A CI failure on the PR head still wakes you (step 3's monitor). Decide as in
 step 4 whether the PR caused it. If it's unrelated, surface it as step 4 says.
