@@ -170,7 +170,7 @@ def check_plugin_checkout(plugin_root: Path, checkout: Path | None, base: str | 
                           runner: Runner = run) -> Check:
     if checkout is None or base is None:
         return Check("plugin", UNVERIFIED, why)
-    pull = f"git -C {checkout} pull --ff-only"
+    pull = f"git -C {checkout} pull --ff-only --no-autostash"
     fix = f"the user runs `{pull}`, then a new session loads the current skill"
     behind = count(checkout, f"HEAD..{base}", runner)
     own = count(checkout, f"{base}..HEAD", runner)

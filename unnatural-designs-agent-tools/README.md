@@ -148,18 +148,19 @@ and both reviewers' verdicts coming back; Round 1 is the reviewers' first pass.
 
 ## Fast-forwarding a main worktree
 
-Any skill in this plugin may rely on this rule. A skill may run `git pull --ff-only` in a
-repo's **main worktree** if, and only if, that worktree is on the repo's default branch. "Main
-worktree" is git's term (`git help worktree`): the working tree that holds the repo's git
-directory, as opposed to a linked worktree. Git guards the rest: the pull refuses rather than
-merge when the branch has diverged from its remote, and refuses when it would overwrite a
-local change. A pull also counts as refused when it exits 0 short of what the skill pulled
-for, as it can when the branch tracks another remote, so the skill checks afterwards. A pull
-that fails only on a lock another git process holds (`cannot lock ref`, `index.lock`) isn't
-refused yet: the skill runs the same command once more after a short wait. A skill never
-stashes, merges or rebases, and never retries a refused pull another way: a refused pull goes
-to the user with git's message. A skill may narrow the rule further; the `plugin` check below
-does.
+Any skill in this plugin may rely on this rule. A skill may run
+`git pull --ff-only --no-autostash` in a repo's **main worktree** if, and only if, that
+worktree is on the repo's default branch. "Main worktree" is git's term (`git help worktree`):
+the working tree that holds the repo's git directory, as opposed to a linked worktree. Git
+guards the rest: the pull refuses rather than merge when the branch has diverged from its
+remote, and refuses when it would overwrite a local change (without `--no-autostash`, a user's
+autostash settings can make it stash the change instead). After the pull, the skill checks that
+HEAD is at `origin/<default>`. If it isn't, the pull counts as refused even though it exited 0,
+as it can when the branch tracks another remote. A pull that fails only on a lock another git
+process holds (`cannot lock ref`, `index.lock`) isn't refused yet: the skill runs the same
+command once more after a short wait. A skill never stashes, merges or rebases, and never
+retries a refused pull another way: a refused pull goes to the user with git's message. A skill
+may narrow the rule further; the `plugin` check below does.
 
 ## Freshness preflight
 
@@ -208,11 +209,10 @@ the implementer quotes the user's words to the reviewers.
   branch after a fetch, with no local changes in the plugin folder. A stale one is
   `implementer`-owned only when "Fast-forwarding a main worktree" allows the pull and nothing
   of the user's is in the way: the checkout is only behind, with a clean plugin folder. The
-  action is that `git -C <checkout> pull --ff-only`. Every other stale case (a linked worktree,
-  another branch or a detached HEAD, commits of its own, local changes in the plugin folder) is
-  `user`-owned, since the checkout is the user's live install: the user pulls, then a new
-  session loads the current skill. A fast-forward updates the scripts on disk but not the skill
-  text a session already loaded; the `skill` check reports that.
+  action is that pull, run with `git -C <checkout>`. Every other stale case is `user`-owned,
+  since the checkout is the user's live install: the user pulls, then a new session loads the
+  current skill. A fast-forward updates the scripts on disk but not the skill text a session
+  already loaded; the `skill` check reports that.
 - **`skill`** (`user`-owned). The body this session loaded for the running skill must match
   its `SKILL.md` on that default branch. The script reads the load from the session's
   transcript (`$CLAUDE_CODE_SESSION_ID` under `$CLAUDE_CONFIG_DIR/projects/`, default
