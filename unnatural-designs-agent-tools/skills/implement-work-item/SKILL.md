@@ -74,9 +74,15 @@ plugin README's "Reviewing a work item" says why).
    `detail`, an `owner` (`implementer` or `user`) and, for a stale one, an
    `action`. Act on the stale checks:
 
-   - **`plugin` or `skill`**: see below, whatever else is stale.
+   - **An `implementer`-owned `plugin`**: run its `action` first, whatever else
+     is stale, then rerun the preflight with `--check plugin`. If the pull was
+     refused (the plugin README's "Fast-forwarding a main worktree" says what
+     counts), handle the check as `user`-owned below, quoting git's message, or
+     the rerun's `detail` if git printed none.
+   - **`skill`, or a `user`-owned `plugin`**: see below, whatever else is stale.
    - Otherwise, an **`implementer`-owned** one: run its `action` (a
-     fast-forward, or a devcontainer rebuild) before any check runs.
+     fast-forward of this branch, or a devcontainer rebuild) before any check
+     runs.
    - Otherwise, a **`user`-owned** one: stop, and tell the user the `detail`
      and the `action`. Go on once they've answered.
 
@@ -89,26 +95,27 @@ plugin README's "Reviewing a work item" says why).
    checks, so the reviewers can go past them too, and record the override in the
    PR body's validation notes.
 
-**A stale `plugin` or `skill` check ends the run,** unless the user accepts it
-(the plugin README's "Freshness preflight" says why). So:
+**A stale `skill` check, or a `user`-owned `plugin` check, ends the run,** unless
+the user accepts it (the plugin README's "Freshness preflight" says why). So:
 
 1. Tell the user every stale check's `detail` and `action`, and that the run
    ends here unless they accept the stale `plugin` or `skill` check by name, as
-   above. Never pull the plugin's checkout yourself: it's the user's live
-   install. Then wait for their answer.
+   above. Don't pull a `user`-owned plugin checkout yourself (the plugin
+   README's "Fast-forwarding a main worktree" says when a skill may). Then wait
+   for their answer.
 2. If they accept it, go on as above.
 3. Otherwise, `SendMessage` both reviewers that the run ended at the
    implementer's preflight and they should stop, and withdraw a reviewer still
    waiting as a card with `mcp__ccd_session__dismiss_task`. Tell the user to run
    `/implement-work-item` again in a new session once the stale checks are
-   fixed, rather than `/reload-plugins` here; leave `implementer`-owned ones to
-   that run's preflight. If they say they've fixed them, rerun the preflight with
-   `--check plugin` to confirm, and say it again. Do nothing else in this
-   session: no claim check, no code, no PR.
+   fixed, rather than `/reload-plugins` here; leave the other
+   `implementer`-owned ones to that run's preflight. If they say they've fixed
+   them, rerun the preflight with `--check plugin` to confirm, and say it again.
+   Do nothing else in this session: no claim check, no code, no PR.
 
 Until step 3.1, a reviewer's turn ending never answers a question you've asked the
-user; step 4 says how to handle it. One reporting a stale `plugin` or `skill` your
-own preflight also found is handled above.
+user; step 4 says how to handle it. One reporting a stale `skill`, or a `user`-owned
+`plugin`, that your own preflight also found is handled above.
 
 **Devcontainer recheck.** Wherever this skill says to validate, start with
 this, after your last edit (the plugin README's "Freshness preflight" says why):
@@ -241,6 +248,10 @@ characters), handle what woke you, then check step 5's condition:
   That finding isn't the PR's, and it's yours to fix without the user: no
   `PushNotification`, no wait. Once no reviewer's turn is running, fix each:
   - `devcontainer`: run its `action`;
+  - `plugin`: unless `--check plugin` now comes back `ok` (your own
+    preflight's pull may have done it), run its `action` and check again as
+    step 0.2 does. A refused pull goes to the next bullet, quoting what step
+    0.2 says to quote;
   - `branch` (local HEAD isn't the PR head): push the local commits the PR
     head lacks, once you know why they're there.
 

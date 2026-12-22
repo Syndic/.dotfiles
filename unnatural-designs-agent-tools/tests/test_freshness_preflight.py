@@ -180,20 +180,85 @@ def test_plugin_checkout_at_the_default_branch_is_ok(plugin: Path) -> None:
     assert plugin_check(plugin).status == fp.OK
 
 
-def test_plugin_checkout_behind_stops_and_tells_the_user_to_pull(origin: Path,
-                                                                  plugin: Path) -> None:
-    push_upstream(origin, "later")
-    check = plugin_check(plugin)
+def assert_the_user_pulls(check: fp.Check) -> None:
     assert (check.status, check.owner) == (fp.STALE, fp.USER)
-    assert "1 commit(s) behind origin/main" in check.detail
+    assert check.action.startswith("stop; the user runs")
     assert "pull --ff-only" in check.action and "a new session" in check.action
 
 
-def test_plugin_checkout_ahead_is_stale(plugin: Path) -> None:
+def test_plugin_main_worktree_only_behind_is_fast_forwarded_by_the_implementer(
+        origin: Path, plugin: Path) -> None:
+    push_upstream(origin, "later")
+    check = plugin_check(plugin)
+    assert (check.status, check.owner) == (fp.STALE, fp.IMPLEMENTER)
+    assert "1 commit(s) behind origin/main" in check.detail
+    assert check.action == f"git -C {plugin.parent} pull --ff-only --no-autostash"
+    subprocess.run(check.action.split(), check=True, capture_output=True)
+    assert plugin_check(plugin).status == fp.OK
+
+
+def test_plugin_behind_with_local_files_outside_the_plugin_is_still_the_implementers(
+        origin: Path, plugin: Path) -> None:
+    push_upstream(origin, "later")
+    (plugin.parent / "notes.md").write_text("mine")
+    assert plugin_check(plugin).owner == fp.IMPLEMENTER
+
+
+@pytest.mark.parametrize("settings", [["merge.autoStash"], ["pull.rebase", "rebase.autoStash"]],
+                         ids=["merge-autostash", "rebase-autostash"])
+def test_plugin_pull_refuses_to_overwrite_a_local_change_under_autostash(
+        origin: Path, plugin: Path, settings: list[str]) -> None:
+    for setting in settings:
+        git(plugin.parent, "config", setting, "true")
+    push_upstream(origin, "init", "upstream")
+    (plugin.parent / "init").write_text("mine")
+    check = plugin_check(plugin)
+    assert check.owner == fp.IMPLEMENTER
+    assert subprocess.run(check.action.split(), capture_output=True).returncode != 0
+    assert (plugin.parent / "init").read_text() == "mine"
+    assert git(plugin.parent, "stash", "list") == ""
+
+
+def test_plugin_behind_with_local_edits_in_the_plugin_is_the_users(origin: Path,
+                                                                   plugin: Path) -> None:
+    push_upstream(origin, "later")
+    (plugin / "skills" / "demo" / "SKILL.md").write_text("edited")
+    assert_the_user_pulls(plugin_check(plugin))
+
+
+@pytest.mark.parametrize("switch", [["-c", "side"], ["--detach"]],
+                         ids=["another-branch", "detached-head"])
+def test_plugin_behind_off_the_default_branch_is_the_users(origin: Path, plugin: Path,
+                                                           switch: list[str]) -> None:
+    git(plugin.parent, "switch", "-q", *switch)
+    push_upstream(origin, "later")
+    assert_the_user_pulls(plugin_check(plugin))
+
+
+def test_plugin_behind_in_a_linked_worktree_is_the_users(origin: Path, plugin: Path) -> None:
+    # The linked worktree holds the default branch, so only the worktree kind disqualifies it.
+    git(plugin.parent, "switch", "-q", "-c", "side")
+    linked = origin.parent / "linked"
+    git(plugin.parent, "worktree", "add", "-q", str(linked), "main")
+    push_upstream(origin, "later")
+    check = plugin_check(linked / "tools")
+    assert_the_user_pulls(check)
+    assert "1 commit(s) behind origin/main" in check.detail
+
+
+def test_plugin_checkout_ahead_is_the_users(plugin: Path) -> None:
     commit(plugin.parent, "local")
     check = plugin_check(plugin)
-    assert check.status == fp.STALE
+    assert_the_user_pulls(check)
     assert "0 behind and 1 ahead of" in check.detail
+
+
+def test_plugin_checkout_diverged_is_the_users(origin: Path, plugin: Path) -> None:
+    commit(plugin.parent, "local")
+    push_upstream(origin, "later")
+    check = plugin_check(plugin)
+    assert_the_user_pulls(check)
+    assert "1 behind and 1 ahead of" in check.detail
 
 
 def test_plugin_checkout_with_local_edits_in_the_plugin_is_stale(plugin: Path) -> None:
