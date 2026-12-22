@@ -17,8 +17,17 @@ host. Its `--folder` scope finds what belongs to this checkout and decides what 
 safe to delete; you present its answer and never delete a branch, container or image
 yourself.
 
-If the session or artifact tools aren't available (for example in the CLI), skip
-the steps that need them and say so in the report.
+**The checkout.** `<checkout>` below is the `cwd` that `get_session` with `"self"`
+returns. Without session tools (for example in the CLI), it's the working directory
+this session started in. Don't use the shell's current directory: an earlier `cd`
+may have moved it to another checkout. Run every `git` command for Part A as
+`git -C <checkout>`.
+
+**What can't be checked.** A failed git, `gh` or `list_sessions` read, or a failed
+fetch in the script's `notes`, is a loose end: name it, since you can't say the work
+is safe. Something this machine doesn't have right now isn't one: no session tools,
+no artifact tools, or Docker not running (`summary.docker` is set). Skip only what
+needs it, do the rest, and report what wasn't checked.
 
 ## Part A: this session
 
@@ -27,11 +36,12 @@ the steps that need them and say so in the report.
 Change nothing in this step. Start with the script, which also fetches:
 
 ```
-python3 "${CLAUDE_PLUGIN_ROOT}/scripts/dev_cleanup.py" inventory --folder "$(git rev-parse --show-toplevel)"
+python3 "${CLAUDE_PLUGIN_ROOT}/scripts/dev_cleanup.py" inventory --folder "<checkout>"
 ```
 
 It prints JSON: `items` (each with `id`, `kind`, `tier`, `reason`), `notes` and
-`summary`. Keep it for A3. Its `branch` item gives this branch's PR
+`summary`. Keep it for A3. If `summary.folder` isn't `<checkout>` or a folder above
+it, stop and tell the user. Its `branch` item gives this branch's PR
 (`details.pr`), and its `reason` gives the PR's state.
 
 Each of these is a loose end:
@@ -67,9 +77,6 @@ Each of these is a loose end:
   - a doc, test or tracker update that the repo's `CLAUDE.md` requires and that
     wasn't done.
 
-A check that failed, such as `could not read PRs from GitHub`, is a loose end too:
-name it, since you can't say the session is clean.
-
 **Which sessions.** `list_sessions` with `linked: true` returns the whole family,
 including the session that started this one and its siblings. Those aren't this
 session's. Get this session's id from `get_session` with `"self"`, list with
@@ -93,23 +100,28 @@ for the report.
    user hasn't opened it) and it has no open PR of its own. Skip one whose state
    is `failed` or missing, or that the app refuses to archive. Never archive this
    session: that's the user's last step.
-2. **Remove the devcontainer, its image and the branch.** Pass every `confirm`
-   item's id from A1, verbatim:
+2. **Remove the devcontainer, its image and the branch.** First make
+   sure no other session is busy in this checkout, since it may be using the
+   container or the branch: call `list_sessions` with `limit: 1000`, and look for a
+   `cwd` inside the checkout whose `state` is `working` or `needs_input`. If there is
+   one, skip this step and name that session. It isn't a loose end, and if this
+   session didn't start it, never archive it. Without session tools you can't tell,
+   so skip this step too. Otherwise pass every `confirm` item's id from A1, verbatim:
 
    ```
-   python3 "${CLAUDE_PLUGIN_ROOT}/scripts/dev_cleanup.py" apply --folder "$(git rev-parse --show-toplevel)" --ids <id> ...
+   python3 "${CLAUDE_PLUGIN_ROOT}/scripts/dev_cleanup.py" apply --folder "<checkout>" --ids <id> ...
    ```
 
    It re-checks each one, and prints what it did in `done` and what it left, with
    the reason, in `skipped`. Don't run `apply` when there are no `confirm` items,
    and never remove what it skipped some other way. `report` items stay (in the
-   main worktree the branch is one). If `summary.docker` is set, Docker couldn't
-   be read, so the devcontainer wasn't checked. Never touch the remote branch; check
-   whether it still exists with `git ls-remote --heads origin <branch>`.
-3. **Delete this session's review report.** Call `list_artifacts` with `query`
-   `What changed`, and find the user's own (`mine`) artifact titled
-   `<repo>#<number> — What changed`, for this repo and this session's PR. Delete
-   it with `delete_artifact`. If there is none, say there was nothing to delete.
+   main worktree the branch is one). Never touch the remote branch; check whether
+   it still exists with `git ls-remote --heads origin <branch>`.
+3. **Delete this session's review report** (the plugin README's `wrap-up` entry
+   says what that is). Call `list_artifacts` with `query` `What changed`, and
+   find the user's own (`mine`) artifact titled `<repo>#<number> — What changed`,
+   for this repo and this session's PR. Delete it with `delete_artifact`. If there
+   is none, say there was nothing to delete.
 
 ## Part B: upkeep
 
@@ -144,8 +156,9 @@ End with one message:
   - each `report` item, with its reason. For a `volume`, add its size, and that
     `/dev-cleanup` offers it once the worktree is gone: docker-in-docker volumes
     are named, and this skill never removes a named volume;
-  - that the session is ready to archive. The worktree stays until then, because
-    it is this session's working directory.
+  - that the session is ready to archive, after anything that is still there
+    because it was skipped or couldn't be checked. The worktree stays until then,
+    because it is this session's working directory.
 - **Part B:** whether the main worktree moved, and the reports left behind, as a
   numbered list. If there are any, end by asking which to delete. Once the user
   answers, delete only the ones they accept, with `delete_artifact`.

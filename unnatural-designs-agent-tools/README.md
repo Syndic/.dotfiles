@@ -43,6 +43,9 @@ unchanged.
   session's resources alone. If not, it archives the sessions this one started and removes this
   checkout's devcontainer, its merged branch and its review report. Either way it fast-forwards
   the repo's main worktree and offers to delete review reports that other sessions left behind.
+  A **review report** is a private claude.ai artifact about one PR, titled
+  `<repo>#<number> — What changed`. No skill here publishes one yet, so for now `wrap-up` finds
+  none.
 - **`dev-cleanup`**: reaps what archived sessions leave behind, across the whole machine. It
   has no hooks or schedules.
 
@@ -361,8 +364,10 @@ limit them to the checkout holding that path, which is still in use:
 
 The worktree itself is never offered, since the session asking runs in it. The session guard
 isn't consulted, and `--sessions` is refused: the guard keeps a machine-wide sweep away from
-live sessions, and here a live session is the one asking. The tier says only whether `apply`
-will act; `wrap-up` doesn't ask again for a `confirm` item, because the user invoked it for that.
+live sessions, and here a live session is the one asking. `wrap-up` itself skips `apply` while
+another session is busy in the same checkout, or when it can't tell. The tier says only whether
+`apply` will act; `wrap-up` doesn't ask again for a `confirm` item, because the user invoked it
+for that.
 
 **Never touched:** remote branches, volume contents, `docker system prune` /
 `docker builder prune`, image pulls, or sessions. The report still sizes what it leaves
