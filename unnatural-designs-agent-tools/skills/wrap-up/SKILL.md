@@ -20,8 +20,9 @@ yourself.
 **The checkout.** `<checkout>` below is the `cwd` that `get_session` with `"self"`
 returns. Without session tools (for example in the CLI), it's the working directory
 this session started in. Don't use the shell's current directory: an earlier `cd`
-may have moved it to another checkout. Run every `git` command for Part A as
-`git -C <checkout>`.
+may have moved it to another checkout. So in both parts, run each `git` command
+written below as `git -C <checkout>`, and give each `gh` command its repo.
+`<owner>/<repo>` is the one `git remote get-url origin` names.
 
 **What can't be checked.** A failed git, `gh` or `list_sessions` read, or a failed
 fetch in the script's `notes`, is a loose end: name it, since you can't say the work
@@ -59,8 +60,8 @@ Each of these is a loose end:
 - **PR:** it's open, or was closed without merging. Or there is none, and the
   branch has commits that `origin/<default>` doesn't.
 - **Issues:** an issue the PR closes is still open. Get them from
-  `gh pr view <pr> --json closingIssuesReferences`, then each one's `state` from
-  `gh issue view`.
+  `gh pr view <pr> -R <owner>/<repo> --json closingIssuesReferences`, then each
+  one's `state` from `gh issue view <its url> --json state`.
 - **Sessions this one started:** one's `state` is `working` or `needs_input`, or
   it has an open PR of its own. See **Which sessions** below.
 - **What those sessions left behind:** for example, a cleanup reviewer's
@@ -140,7 +141,8 @@ other sessions left when they were archived without this skill. List them as in
 A3.3. Always leave out this session's own report, even when Part A didn't delete
 it.
 
-Look up each one's PR with `gh pr view <number> -R <owner>/<repo> --json state`.
+Look up each one's PR, in the repo its title names, with
+`gh pr view <number> -R <its owner>/<its repo> --json state`.
 If the title doesn't name the owner and `<repo>` isn't this session's repo, take
 the owner from the PR link on the artifact's page (`read_artifact`). Offer only
 those whose PR is `MERGED` or `CLOSED`. If you can't find a PR, name the artifact
