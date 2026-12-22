@@ -218,6 +218,10 @@ def image(id_: str, created: str, tags=(), digests=(), size: int = 1) -> dict:
             "size": size}
 
 
+def vsc_image(id_: str, folder: Path) -> dict:
+    return image(id_, "2026", tags=[f"vsc-{folder.name}-{dc.folder_hash(str(folder))}:latest"])
+
+
 def test_classify_base_images_keeps_referenced_in_use_and_newest() -> None:
     repo = "ghcr.io/x/devcontainer-base"
     images = [
@@ -417,6 +421,10 @@ def repo(tmp_path: Path) -> Repo:
     return r
 
 
+def local_branches(repo: Repo) -> set[str]:
+    return set(git(repo.main, "branch", "--format=%(refname:short)").splitlines())
+
+
 def context(repo: Repo, index: dc.SessionIndex | None = None, github=None,
             docker=None) -> dc.Context:
     config = dict(dc.DEFAULT_CONFIG, worktree_roots=[str(repo.root)], extra_roots=[],
@@ -457,7 +465,7 @@ def test_merged_clean_worktree_with_archived_sessions_is_removed_with_its_branch
 
     assert [d["id"] for d in result["done"]] == [item["id"]]
     assert not wt.exists()
-    assert "claude/feature" not in git(repo.main, "branch", "--format=%(refname:short)")
+    assert "claude/feature" not in local_branches(repo)
     assert git(repo.main, "ls-remote", "origin", "claude/feature")  # remote untouched
 
 
@@ -499,7 +507,7 @@ def test_state_change_between_report_and_apply_is_skipped(repo) -> None:
 
     assert result["done"] == []
     assert "state changed" in result["skipped"][0]["reason"]
-    assert "claude/old" in git(repo.main, "branch", "--format=%(refname:short)")
+    assert "claude/old" in local_branches(repo)
 
 
 def test_delete_branch_refuses_a_moved_tip(repo) -> None:
@@ -510,7 +518,7 @@ def test_delete_branch_refuses_a_moved_tip(repo) -> None:
     git(repo.main, "switch", "-q", "main")
     ok, _ = dc.delete_branch(str(repo.main), "claude/racy", stale)
     assert not ok
-    assert "claude/racy" in git(repo.main, "branch", "--format=%(refname:short)")
+    assert "claude/racy" in local_branches(repo)
 
 
 def test_detached_worktrees_on_and_off_the_default_branch(repo) -> None:
@@ -751,8 +759,7 @@ def test_containers_follow_their_worktree(repo, tmp_path) -> None:
 
 def test_containers_and_images_outside_the_roots_are_report_only(repo) -> None:
     gone = str(repo.tmp / "external-drive" / "project")
-    tag = f"vsc-project-{dc.folder_hash(gone)}:latest"
-    docker = FakeDocker(images=[image("sha256:v", "2026", tags=[tag])],
+    docker = FakeDocker(images=[vsc_image("sha256:v", Path(gone))],
                         containers=[container("c", gone, "exited", image_id="sha256:v")])
     found = items(context(repo, docker=docker))
     assert found["container:c:exited"]["tier"] == dc.REPORT
@@ -890,8 +897,7 @@ def test_ownerless_anonymous_volumes_are_auto(repo) -> None:
 
 def test_apply_refuses_an_image_a_container_still_uses(repo) -> None:
     gone = str(repo.root / "r" / "review-318-8a45c8")
-    tag = f"vsc-review-318-8a45c8-{dc.folder_hash(gone)}:latest"
-    docker = FakeDocker(images=[image("sha256:m", "2026", tags=[tag])],
+    docker = FakeDocker(images=[vsc_image("sha256:m", Path(gone))],
                         containers=[container("c", gone, "running", image_id="sha256:m")])
     ctx = context(repo, docker=docker)
     result = dc.apply(ctx, ["image:sha256:m"])
@@ -900,8 +906,7 @@ def test_apply_refuses_an_image_a_container_still_uses(repo) -> None:
 
 def test_removing_a_worktree_reaps_its_stopped_container_and_offers_its_image(repo) -> None:
     wt = repo.worktree("calm-cow-222222")
-    tag = f"vsc-calm-cow-222222-{dc.folder_hash(str(wt))}:latest"
-    docker = FakeDocker(images=[image("sha256:v", "2026", tags=[tag])],
+    docker = FakeDocker(images=[vsc_image("sha256:v", wt)],
                         containers=[container("c", str(wt), "exited", image_id="sha256:v")])
     ctx = context(repo, sessions((str(wt), True, False)), docker=docker)
     found = items(ctx)
@@ -1034,10 +1039,6 @@ def scoped(repo: Repo, folder: Path, **kwargs) -> dc.Context:
     return ctx
 
 
-def local_branches(repo: Repo) -> set[str]:
-    return set(git(repo.main, "branch", "--format=%(refname:short)").splitlines())
-
-
 def test_folder_deletes_a_merged_branch_after_detaching_its_worktree(repo) -> None:
     wt, merged = merged_worktree(repo, "calm-cow-222222", "claude/done")
     # The asking session is live, and that doesn't block its own checkout.
@@ -1107,10 +1108,6 @@ def test_folder_never_offers_the_default_branch(repo) -> None:
 def test_folder_on_a_detached_head_has_no_branch_item(repo) -> None:
     report = dc.build_inventory(scoped(repo, repo.worktree("calm-cow-222222")))
     assert report["items"] == [] and "detached HEAD" in report["notes"][0]
-
-
-def vsc_image(id_: str, folder: Path) -> dict:
-    return image(id_, "2026", tags=[f"vsc-{folder.name}-{dc.folder_hash(str(folder))}:latest"])
 
 
 @pytest.mark.parametrize("state", ["exited", "running"])

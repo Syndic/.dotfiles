@@ -821,7 +821,7 @@ def inventory_repo(ctx: Context, repo: str, scope: Scope, running: list[dict], i
     checked_out = {e["branch"] for e in entries if e["branch"] and not e["prunable"]}
     for entry in entries:
         path, head, branch = str(entry["path"]), str(entry.get("head", "")), entry["branch"]
-        if entry["bare"] or os.path.realpath(path) == os.path.realpath(repo):
+        if entry["bare"] or same_path(path, repo):
             continue
         under_root = any(is_within(path, r) for r in scope.roots)
         if entry["prunable"]:
@@ -860,9 +860,20 @@ def inventory_repo(ctx: Context, repo: str, scope: Scope, running: list[dict], i
         if name in checked_out or name == base_name:
             continue
         tier, reason, number = branch_verdict(repo, prs, name, tip)
-        items.append(Item(f"branch:{repo}:{name}@{tip}", "branch", tier, f"{name} in {repo}",
-                          reason, path=repo, age_days=commit_age_days(repo, tip, ctx.now),
-                          details={"repo": repo, "branch": name, "tip": tip, "pr": number}))
+        items.append(branch_item(ctx, repo, name, tip, tier, reason, number, where=repo))
+
+
+def branch_item(ctx: Context, repo: str, name: str, tip: str, tier: str, reason: str,
+                pr: int | None, where: str, **details: object) -> Item:
+    return Item(f"branch:{repo}:{name}@{tip}", "branch", tier, f"{name} in {where}", reason,
+                path=repo, age_days=commit_age_days(repo, tip, ctx.now),
+                details={"repo": repo, "branch": name, "tip": tip, "pr": pr, **details})
+
+
+def container_item(c: dict, folder: str, tier: str, reason: str) -> Item:
+    return Item(f"container:{c['id']}:{c['state']}", "container", tier, f"{c['name']} ({folder})",
+                reason, path=folder,
+                details={"container": c["id"], "image": c["image_id"], "volumes": c["volumes"]})
 
 
 SourceRefs = tuple[set[str], set[str], list[str]]
@@ -898,10 +909,7 @@ def inventory_docker(ctx: Context, state: DockerState, scope: Scope, items: list
         verdict = classify_container(os.path.exists(folder), c["state"], scope.owns(folder))
         if verdict is None:
             continue
-        items.append(Item(f"container:{c['id']}:{c['state']}", "container", verdict[0],
-                          f"{c['name']} ({folder})", verdict[1], path=folder,
-                          details={"container": c["id"], "image": c["image_id"],
-                                   "volumes": c["volumes"]}))
+        items.append(container_item(c, folder, *verdict))
 
     in_use = {c["image_id"] for c in containers}
     # Folders a vsc-* image might have been built for: everything known, its
@@ -1023,23 +1031,16 @@ def checkout_branch(ctx: Context, folder: str, notes: list[str]) -> Item | None:
         tier, reason = REPORT, "the default branch"
     elif same_path(repo, folder):
         tier, reason = REPORT, f"{reason}; kept, because it is checked out in the main worktree"
-    return Item(f"branch:{repo}:{name}@{tip}", "branch", tier, f"{name} in {folder}", reason,
-                path=repo, age_days=commit_age_days(repo, tip, ctx.now),
-                details={"repo": repo, "branch": name, "tip": tip, "pr": number,
-                         "worktree": folder, "detach_onto": base})
+    return branch_item(ctx, repo, name, tip, tier, reason, number, where=folder, worktree=folder)
 
 
 def checkout_docker(folder: str, state: DockerState) -> list[Item]:
     """The devcontainers on `folder`, their image, and the docker-in-docker volumes that stay
     behind. Named volumes are never offered here: `docker rm -v` takes only anonymous ones."""
-    items: list[Item] = []
     own = [c for c in state.containers
            if FOLDER_LABEL in c["labels"] and same_path(c["labels"][FOLDER_LABEL], folder)]
-    for c in own:
-        items.append(Item(f"container:{c['id']}:{c['state']}", "container", CONFIRM,
-                          f"{c['name']} ({folder})", f"this checkout's; container is {c['state']}",
-                          path=folder, details={"container": c["id"], "image": c["image_id"],
-                                                "volumes": c["volumes"]}))
+    items = [container_item(c, folder, CONFIRM, f"this checkout's; container is {c['state']}")
+             for c in own]
 
     folders = {folder} | {c["labels"][FOLDER_LABEL] for c in own}
     others = {c["image_id"] for c in state.containers if c not in own}
@@ -1064,8 +1065,8 @@ def checkout_docker(folder: str, state: DockerState) -> list[Item]:
 
 
 def collect_checkout(ctx: Context, folder: str, measure: bool) -> Inventory:
-    """Only what belongs to one checkout. The session guard isn't consulted: it protects live
-    sessions from a machine-wide sweep, and here a live session is the one asking."""
+    """Only what belongs to one checkout, without the session guard (why: the plugin README's
+    "One checkout")."""
     notes: list[str] = []
     summary: dict[str, object] = {"folder": folder}
     branch = checkout_branch(ctx, folder, notes)
@@ -1160,16 +1161,15 @@ def delete_branch(repo: str, branch: str, tip: str) -> tuple[bool, str]:
     return True, f"deleted branch {branch} (was {tip[:12]})"
 
 
-def detach_and_delete_branch(worktree: str, onto: str | None, repo: str, branch: str,
-                             tip: str) -> tuple[bool, str]:
+def detach_and_delete_branch(worktree: str, repo: str, branch: str, tip: str) -> tuple[bool, str]:
     """Delete the branch `worktree` has checked out, leaving the worktree on a detached HEAD.
 
-    It detaches onto the default branch (`onto`), not the old tip: after a squash merge the
-    tip is on no branch, so a machine-wide run would take it for unpushed work and never offer
-    the worktree."""
+    It detaches onto the default branch, not the old tip (why: the plugin README's "One
+    checkout")."""
     dirty = worktree_dirty(worktree)
     if dirty is not False:
         return False, "uncommitted changes" if dirty else "could not read worktree status"
+    onto = default_branch(repo)
     res = git(worktree, "switch", "--quiet", "--detach", *([onto] if onto else []))
     if not res.ok:
         return False, f"could not detach the worktree: {res.err.strip()}"
@@ -1245,9 +1245,7 @@ def apply_item(ctx: Context, item: dict[str, object]) -> tuple[bool, str]:
     if kind == "branch":
         target = str(details["repo"]), str(details["branch"]), str(details["tip"])
         if "worktree" in details:
-            onto = details["detach_onto"]
-            return detach_and_delete_branch(str(details["worktree"]),
-                                            str(onto) if onto else None, *target)
+            return detach_and_delete_branch(str(details["worktree"]), *target)
         return delete_branch(*target)
     if kind == "container":
         cid = str(details["container"])
