@@ -407,11 +407,10 @@ summary for the user's review before merging:
 Step 4's table still applies: handle each event by its row, the user's PR review
 comments included.
 
-A CI failure on the PR head still wakes you (step 3's monitor). Decide as in
-step 4 whether the PR caused it. If it's unrelated, surface it as step 4 says.
-If the PR caused it, send a brief `PushNotification` and message saying you have
-work left, with a concise summary of what failed, fix it as in step 4, and
-notify again with a short update once step 5's conditions hold for the new head.
+A CI failure on the PR head still wakes you (step 3's monitor). If the PR caused
+it, send a brief `PushNotification` and message saying you have work left, with a
+concise summary of what failed, before you fix it as its row says. Notify again
+with a short update once step 5's conditions hold for the new head.
 
 Leave both reviewer sessions running, since a CI fix needs their review; the user
 archives them.
