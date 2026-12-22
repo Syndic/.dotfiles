@@ -1342,7 +1342,7 @@ with `source: "./"`, beside the plugin's `.claude-plugin/plugin.json`, `skills/`
 extracts it unchanged — so nothing inside it may reference a path outside it,
 and its design notes live in its
 [README](unnatural-designs-agent-tools/README.md) (including the `dev-cleanup`
-script's tiers, session guard, and fail-closed apply). Personal skills and
+script's tiers, session guard, single-checkout scope, and fail-closed apply). Personal skills and
 commands live here, not in `~/.claude/commands/` or `~/.claude/skills/`, so the
 repo is their only home.
 

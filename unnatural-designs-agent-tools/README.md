@@ -37,12 +37,24 @@ unchanged.
 - **`update-pr-base`**: rebases the current branch onto its PR's base branch (falling back to
   the repo's default branch, or a base you pass), checks that commits are still signed, then
   force-pushes with lease. It never merges, and stops for the user on any conflict.
+- **`wrap-up`**: run in a session whose work is done, before archiving it. It checks for loose
+  ends: unpushed work, an open PR or issue, sessions it started that are still busy, and
+  follow-ups only the conversation knows about. If it finds any, it reports them and leaves the
+  session's resources alone. If not, it archives the sessions this one started and removes this
+  checkout's devcontainer, its merged branch and its review report. Either way it fast-forwards
+  the repo's main worktree and offers to delete review reports that other sessions left behind.
 - **`dev-cleanup`**: reaps what archived sessions leave behind, across the whole machine. It
   has no hooks or schedules.
 
-`implement-work-item` and `dev-cleanup` are user-invoked only: `disable-model-invocation` in
-their frontmatter makes Claude Code refuse a `Skill` call for them. The first starts sessions
-and opens a PR, and the second deletes things, so each runs only when the user types it.
+`wrap-up` and `dev-cleanup` split the same job by time. `wrap-up` handles one session that is
+still open, so it can use the conversation and the app's session tools. `dev-cleanup` handles
+every session already archived, and never touches a worktree that an open session uses. Both
+get what is safe to delete from `scripts/dev_cleanup.py` (see "dev-cleanup design").
+
+`implement-work-item`, `wrap-up` and `dev-cleanup` are user-invoked only:
+`disable-model-invocation` in their frontmatter makes Claude Code refuse a `Skill` call for
+them. The first starts sessions and opens a PR, and the other two delete things, so each runs
+only when the user types it.
 
 The two reviewer skills must not carry that flag. `implement-work-item` starts each reviewer with
 `start_session`, the Claude desktop app's tool for starting another session. It delivers the
@@ -333,6 +345,24 @@ Removing a worktree in `apply` exposes its container and image, and removing a c
 exposes its docker-in-docker volumes, so `apply` then reaps what became auto (repeating until
 nothing new appears) and returns the rest as `follow_up`. Only items the report didn't already
 show count: the user has answered those.
+
+**One checkout (`--folder`).** `wrap-up` passes `--folder <path>` to `inventory` and `apply` to
+limit them to the checkout holding that path, which is still in use:
+- **Branch:** the one it has checked out, by the same rule as above. `apply` detaches the
+  worktree first, onto the default branch rather than the old tip. After a squash merge the old
+  tip is on no branch, so a later machine-wide run would take it for unpushed work and never
+  offer the worktree. If the delete is then refused, `apply` checks the branch out again. In the
+  main worktree the branch is only reported.
+- **Devcontainers** labelled with the checkout, running or not: `docker stop`, then
+  `docker rm -v`.
+- **Their `vsc-*` image,** unless another checkout's container uses it.
+- **Docker-in-docker volumes:** only reported. No named volume is ever removed in this scope; a
+  machine-wide run offers this pair once the worktree is gone.
+
+The worktree itself is never offered, since the session asking runs in it. The session guard
+isn't consulted, and `--sessions` is refused: the guard keeps a machine-wide sweep away from
+live sessions, and here a live session is the one asking. The tier says only whether `apply`
+will act; `wrap-up` doesn't ask again for a `confirm` item, because the user invoked it for that.
 
 **Never touched:** remote branches, volume contents, `docker system prune` /
 `docker builder prune`, image pulls, or sessions. The report still sizes what it leaves
