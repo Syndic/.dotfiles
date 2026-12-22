@@ -13,16 +13,16 @@ unchanged.
 
 ## Skills
 
-- **`implement-work-item`**: implements a triaged work item. It starts two review sessions,
-  the correctness reviewer and the cleanup reviewer, then runs the freshness preflight, has a
-  subagent check the work item's claims against the code, and stops to ask about any ambiguity
-  before coding. It opens a PR, hands it to both reviewers, and iterates with them until both
-  agree, bringing disagreements to the user. Once they agree, it notifies the user with a
-  per-file summary for the merge review. It fixes CI failures the PR causes and surfaces
-  unrelated ones to the user rather than fixing them in the PR. It never merges; the user
-  does, after their own review. It turns on Auto-fix with
-  `mcp__ccd_pr__set_monitor`; in auto mode, add that to `permissions.allow` or the call can be
-  denied.
+- **`implement-work-item`**: implements a triaged work item. It checks that the plugin and its
+  own skill text are current, starts two review sessions, the correctness reviewer and the
+  cleanup reviewer, then checks the branch and devcontainer. It has a subagent check the work
+  item's claims against the code, and stops to ask about any ambiguity before coding. It opens
+  a PR, hands it to both reviewers, and iterates with them until both agree, bringing
+  disagreements to the user. Once they agree, it notifies the user with a per-file summary for
+  the merge review. It fixes CI failures the PR causes and surfaces unrelated ones to the user
+  rather than fixing them in the PR. It never merges; the user does, after their own review. It
+  turns on Auto-fix with `mcp__ccd_pr__set_monitor`; in auto mode, add that to
+  `permissions.allow` or the call can be denied.
 - **`correctness-review-work-item`**: the **correctness reviewer**. It judges whether the PR
   correctly and completely addresses the work item: it runs `/code-review --comment`, reads
   changed docs as a newcomer would, re-checks each round's fixes, and replies to and resolves
@@ -68,13 +68,17 @@ instead.
 ## Reviewing a work item
 
 `implement-work-item` starts both reviewers in the turn the user's `/implement-work-item`
-started, before anything else. The app allows a `user_asked` session start only in a turn the
-user's own message started, and any later turn may instead start from a background command's
-completion notice, a subagent's report or Auto-fix's notice. Both reviewers get the same
-handoff, in three parts:
+started, right after its `plugin` and `skill` checks and any pull they call for ("Freshness
+preflight" says why those come first). The app allows a `user_asked` session start only in a
+turn the user's own message started. A `!` command they type counts, and it doesn't matter how
+much has already run in that turn. A later turn may instead start from a background command's
+completion notice, a subagent's report or Auto-fix's notice, so everything before the starts
+runs in the foreground. When a check needs the user, the reviewers start in the turn their
+reply started. Both reviewers get the same handoff, in three parts:
 
-1. **At start,** `PR to follow` and the work item verbatim, with the user's decisions so far.
-   Each reviewer runs its preflight's plugin and skill checks and waits.
+1. **At start,** `PR to follow` and the work item verbatim, with the user's decisions so far,
+   including any stale check they accepted. Each reviewer runs its preflight's plugin and skill
+   checks and waits.
 2. **Once the ambiguity gate passes,** a message with the claim check, the implementer's
    preflight result and the user's later decisions. Each reviewer writes a `Reading:` of the
    work item (its skill says what that holds), which Round 1 checks the PR against.
@@ -185,14 +189,15 @@ may narrow the rule further; the `plugin` check below does.
 
 ## Freshness preflight
 
-`scripts/freshness_preflight.py` runs on the host before any code or work item is read: in
-`implement-work-item` right after it starts the reviewers, and first in both reviewer skills. A
-reviewer in "PR to follow" mode (see "Reviewing a work item") splits it: the plugin and skill
-checks at start, and the branch and devcontainer checks once the PR exists (each reviewer
-skill's step 0 gives the commands). It uses only the standard
-library. It changes nothing: it prints a JSON report, one entry per check, each `ok`, `stale`
-(with the action it calls for) or `unverified` (it couldn't tell, for example offline), and
-each with the `owner` of its fix, `implementer` or `user`. The skills route on the owner:
+`scripts/freshness_preflight.py` runs on the host before any code or work item is read.
+`implement-work-item` runs the plugin and skill checks before it starts the reviewers, and the
+branch and devcontainer checks right after. Both reviewer skills run it first. A reviewer in
+"PR to follow" mode (see "Reviewing a work item") splits it: the plugin and skill checks at
+start, and the branch and devcontainer checks once the PR exists (each reviewer skill's step 0
+gives the commands). It uses only the standard library. It changes nothing: it prints a JSON
+report, one entry per check, each `ok`, `stale` (with the action it calls for) or `unverified`
+(it couldn't tell, for example offline), and each with the `owner` of its fix, `implementer` or
+`user`. The skills route on the owner:
 
 - **The implementer** runs the action of a stale `implementer`-owned check itself and stops
   for the user on a `user`-owned one.
@@ -206,14 +211,21 @@ A session keeps the skill text it loaded. Calling the skill again returns that s
 after its `SKILL.md` changes, until the user runs `/reload-plugins` in that session. So a message
 can't refresh a stale reviewer, and a new session can.
 
-A stale `skill` check or `user`-owned `plugin` check at the implementer's preflight ends the
-run, unless the user accepts it by name (below): the reviewers loaded their skills from the
-same checkout, so all three sessions would need replacing. So does an `implementer`-owned
-`plugin` check whose pull is refused. The implementer runs an `implementer`-owned `plugin`
-check's pull first, even when the run then ends, so the user's new session loads the current
-skills rather than stopping again on the same check. The implementer tells the user what to fix
-and that the run ends unless they accept the check; if they don't, it tells both reviewers to
-stop and has the user run `/implement-work-item` again in a new session.
+The implementer's `plugin` and `skill` checks, and the pull of an `implementer`-owned `plugin`,
+come before the reviewers because each reviewer loads its skill as it starts: after the pull, it
+loads the current text. The `branch` and `devcontainer` checks can wait, and a devcontainer
+rebuild would delay the starts.
+
+A stale `skill`, or a `plugin` that is `user`-owned or whose pull is refused, goes to the user
+before any reviewer exists. Unless they accept it by name (below):
+
+- **A stale `plugin`** has to be fixed, and then the run continues in the same session if a rerun
+  finds neither check stale. The `skill` check compares the text this session loaded with the
+  default branch, not with the checkout, so a pass means the implementer is current, and the
+  reviewers it then starts load current text. If the user doesn't fix it, the run ends.
+- **A stale `skill`** ends the run, since the session would go on following the old text. The
+  user runs `/implement-work-item` again in a new session. The implementer still pulls an
+  `implementer`-owned `plugin` first, so that session loads the current skills.
 
 An unverified result is named and the run continues. A stale check the user has accepted by
 name, such as while testing an unmerged change to these skills, doesn't stop the run either;
@@ -231,9 +243,8 @@ the implementer quotes the user's words to the reviewers.
   `implementer`-owned only when "Fast-forwarding a main worktree" allows the pull and nothing
   of the user's is in the way: the checkout is only behind, with a clean plugin folder. The
   action is that pull, run with `git -C <checkout>`. Every other stale case is `user`-owned,
-  since the checkout is the user's live install: the user pulls, then a new session loads the
-  current skill. A fast-forward updates the scripts on disk but not the skill text a session
-  already loaded; the `skill` check reports that.
+  since the checkout is the user's live install. A fast-forward updates the scripts on disk but
+  not the skill text a session already loaded; the `skill` check reports that.
 - **`skill`** (`user`-owned). The body this session loaded for the running skill must match
   its `SKILL.md` on that default branch. The script reads the load from the session's
   transcript (`$CLAUDE_CODE_SESSION_ID` under `$CLAUDE_CONFIG_DIR/projects/`, default

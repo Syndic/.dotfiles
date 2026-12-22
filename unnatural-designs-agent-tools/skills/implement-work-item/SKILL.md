@@ -1,6 +1,6 @@
 ---
 name: implement-work-item
-description: Implement a triaged work item end to end — start two review sessions, a correctness reviewer (correctness-review-work-item) and a cleanup reviewer (cleanup-review-work-item), then run a freshness preflight, check the work item's claims and surface ambiguity before coding, ship it as a PR, hand the PR to both reviewers, then iterate with them in lockstep until both agree, escalating disagreements to the user, and notify the user with a per-file summary once they agree, fixing CI failures the PR causes and surfacing unrelated ones. Never merges; the user does.
+description: Implement a triaged work item end to end — check that the plugin and this skill are current, start two review sessions, a correctness reviewer (correctness-review-work-item) and a cleanup reviewer (cleanup-review-work-item), then check the branch and devcontainer, check the work item's claims and surface ambiguity before coding, ship it as a PR, hand the PR to both reviewers, then iterate with them in lockstep until both agree, escalating disagreements to the user, and notify the user with a per-file summary once they agree, fixing CI failures the PR causes and surfacing unrelated ones. Never merges; the user does.
 argument-hint: <issue number or URL, or a description of the work>
 disable-model-invocation: true
 ---
@@ -25,18 +25,40 @@ final review and merges it themself.
 First, before anything else, load the deferred tools this uses with one
 `ToolSearch`: `mcp__ccd_pr__set_monitor`, `mcp__ccd_session__start_session`,
 `mcp__ccd_session_mgmt__list_events`, `SendMessage` and `PushNotification`. If
-session tools aren't available here (for example in the CLI), skip step 0.1 and
+session tools aren't available here (for example in the CLI), skip step 0.2 and
 step 1.6, and at step 3 do step 3.2, then stop, tell the user, and ask whether to
 run both reviewers, the correctness reviewer and the cleanup reviewer, as
 subagents instead (step 3.3).
 
-## 0. Start both reviewers, then run the freshness preflight
+## 0. Check the plugin and skill, then start both reviewers
 
-Do both in the turn the user's `/implement-work-item` started, before you read the
-work item or any code: it's the only turn sure to allow a `user_asked` start (the
-plugin README's "Reviewing a work item" says why).
+Do this before you read the work item or any code. Run steps 0.1 and 0.2 in the turn
+the user's `/implement-work-item` started, with every command in the foreground:
+the app allows a `user_asked` start only in a turn the user's own message started,
+and a background command can let that turn end (the plugin README's "Reviewing a
+work item" says more). Only a check that needs the user moves the starts to a later
+turn, the one their reply starts.
 
-1. **Start both reviewers.** In one message, call `start_session` twice, once per
+1. **Check the plugin and skill:**
+
+   ```
+   python3 "${CLAUDE_PLUGIN_ROOT}/scripts/freshness_preflight.py" --role implementer --skill implement-work-item --check plugin --check skill
+   ```
+
+   It prints JSON with a `status` per check (`ok`, `stale` or `unverified`), a
+   `detail`, an `owner` (`implementer` or `user`) and, for a stale one, an
+   `action`.
+
+   If `plugin` is stale and `implementer`-owned, run its `action`, even when
+   `skill` is stale too, then rerun with `--check plugin` alone. If the pull was
+   refused (the plugin README's "Fast-forwarding a main worktree" says what
+   counts), treat the check as `user`-owned, quoting git's message, or the
+   rerun's `detail` if git printed none.
+
+   If a check is still stale and the user hasn't accepted it, go to
+   [A stale plugin or skill](#a-stale-plugin-or-skill) and start no reviewer yet.
+   Otherwise go on to step 0.2 in this same turn.
+2. **Start both reviewers.** In one message, call `start_session` twice, once per
    reviewer, each with `initiation: "user_asked"` (this command is the user's
    request for them), `context: "fresh"`, `use_worktree: false` (both only read
    this checkout), a `title`, and:
@@ -46,10 +68,11 @@ plugin README's "Reviewing a work item" says why).
    - `prompt`: `/unnatural-designs-agent-tools:correctness-review-work-item PR to follow <work item>`
      or `/unnatural-designs-agent-tools:cleanup-review-work-item PR to follow <work item>`.
      The work item is the link the user gave, or their text verbatim, plus every
-     answer or decision the user has given about the work so far, verbatim. Never
-     your paraphrase, plan or summary: the reviewers exist to catch a misreading,
-     and your words would carry it over. Both reviewers get the same handoff;
-     step 1.6 sends the rest of it, and step 3.1 the PR.
+     answer or decision the user has given about the work so far, verbatim,
+     including any stale check they accepted, by name. Never your paraphrase,
+     plan or summary: the reviewers exist to catch a misreading, and your words
+     would carry it over. Both reviewers get the same handoff; step 1.6 sends the
+     rest of it, and step 3.1 the PR.
    - `background` (80+ characters): that the user's `/implement-work-item`
      started this session for this review, so it should load the skill its task
      names with the `Skill` tool; the repo's conventions; and that the user
@@ -64,61 +87,61 @@ plugin README's "Reviewing a work item" says why).
    user decision, and, for the cleanup reviewer, that the correctness reviewer's
    Round 1 has ended. Don't wait for the reviewers: each runs its own plugin and
    skill checks, then waits for step 1.6.
-2. **Run the freshness preflight:**
+3. **Check the branch and devcontainer:**
 
    ```
-   python3 "${CLAUDE_PLUGIN_ROOT}/scripts/freshness_preflight.py" --role implementer --skill implement-work-item
+   python3 "${CLAUDE_PLUGIN_ROOT}/scripts/freshness_preflight.py" --role implementer --skill implement-work-item --check branch --check devcontainer
    ```
 
-   It prints JSON with a `status` per check (`ok`, `stale` or `unverified`), a
-   `detail`, an `owner` (`implementer` or `user`) and, for a stale one, an
-   `action`. Act on the stale checks:
+   - A stale **`implementer`-owned** check: run its `action` (a fast-forward of
+     this branch, or a devcontainer rebuild) before any project check runs.
+   - A stale **`user`-owned** one: stop, and tell the user the `detail` and the
+     `action`. Go on once they've answered.
 
-   - **An `implementer`-owned `plugin`**: run its `action` first, whatever else
-     is stale, then rerun the preflight with `--check plugin`. If the pull was
-     refused (the plugin README's "Fast-forwarding a main worktree" says what
-     counts), handle the check as `user`-owned below, quoting git's message, or
-     the rerun's `detail` if git printed none.
-   - **`skill`, or a `user`-owned `plugin`**: see below, whatever else is stale.
-   - Otherwise, an **`implementer`-owned** one: run its `action` (a
-     fast-forward of this branch, or a devcontainer rebuild) before any check
-     runs.
-   - Otherwise, a **`user`-owned** one: stop, and tell the user the `detail`
-     and the `action`. Go on once they've answered.
+In both steps 0.1 and 0.3:
 
-   An `unverified` check doesn't stop the run: say so in one line, and name it in
-   the PR body's validation notes.
-
-   Go past a stale check only when the user has accepted that named check in this
-   conversation, for example while testing an unmerged change to these skills
-   from the plugin's checkout. Quote their words in step 1.6's handoff, naming the
-   checks, so the reviewers can go past them too, and record the override in the
-   PR body's validation notes.
-
-**A stale `skill` check, or a `user`-owned `plugin` check, ends the run,** unless
-the user accepts it (the plugin README's "Freshness preflight" says why). So:
-
-1. Tell the user every stale check's `detail` and `action`, and that the run
-   ends here unless they accept the stale `plugin` or `skill` check by name, as
-   above. Don't pull a `user`-owned plugin checkout yourself (the plugin
-   README's "Fast-forwarding a main worktree" says when a skill may). Then wait
-   for their answer.
-2. If they accept it, go on as above.
-3. Otherwise, `SendMessage` both reviewers that the run ended at the
-   implementer's preflight and they should stop, and withdraw a reviewer still
-   waiting as a card with `mcp__ccd_session__dismiss_task`. Tell the user to run
-   `/implement-work-item` again in a new session once the stale checks are
-   fixed, rather than `/reload-plugins` here; leave the other
-   `implementer`-owned ones to that run's preflight. If they say they've fixed
-   them, rerun the preflight with `--check plugin` to confirm, and say it again.
-   Do nothing else in this session: no claim check, no code, no PR.
+- An `unverified` check doesn't stop the run: say so in one line, and name it in
+  the PR body's validation notes.
+- Go past a stale check only when the user has accepted that named check in this
+  conversation, for example while testing an unmerged change to these skills
+  from the plugin's checkout. Quote their words to the reviewers, naming the
+  checks, so they can go past them too: in step 0.2's `prompt` if they accepted it
+  by then, and in step 1.6's handoff. Record the override in the PR body's
+  validation notes.
 
 Until step 3.1, a reviewer's turn ending never answers a question you've asked the
-user; step 4 says how to handle it. One reporting a stale `skill`, or a `user`-owned
-`plugin`, that your own preflight also found is handled above.
+user; step 4 says how to handle it.
 
-**Devcontainer recheck.** Wherever this skill says to validate, start with
-this, after your last edit (the plugin README's "Freshness preflight" says why):
+### A stale plugin or skill
+
+Step 0.1 sends you here with a stale `skill`, or a stale `plugin` that is
+`user`-owned or whose pull was refused. Tell the user each one's `detail` and
+`action`, and what they can do about it:
+
+- **`plugin`**: fix it, or accept it by name. After a fix this session can go on if
+  `skill` is current or accepted, whatever the `action` says about a new session.
+  Leave the fix to them (the plugin README's "Fast-forwarding a main worktree"
+  says when a skill may pull).
+- **`skill`**: accept it by name, or start again in a new session.
+
+Then wait. Act on their reply in the turn it starts, again with every command in the
+foreground:
+
+| Their reply | What to do |
+|---|---|
+| They accept each stale check by name | Go on to step 0.2. |
+| They say they fixed `plugin`, and `skill` wasn't stale or they accept it | Run step 0.1 again, both checks. It goes on to step 0.2, or comes back here if a check they haven't accepted is stale. |
+| `skill` is stale and they don't accept it | The run ends. |
+| They neither fix nor accept a stale `plugin` | The run ends. |
+
+When the run ends, tell the user to run `/implement-work-item` again in a new
+session, rather than `/reload-plugins` here, once any stale `plugin` is fixed. Do
+nothing else in this session: no reviewers, no claim check, no code, no PR.
+
+### Devcontainer recheck
+
+Wherever this skill says to validate, start with this, after your last edit (the
+plugin README's "Freshness preflight" says why):
 
 ```
 python3 "${CLAUDE_PLUGIN_ROOT}/scripts/freshness_preflight.py" --role implementer --skill implement-work-item --check devcontainer
@@ -133,7 +156,7 @@ only while no reviewer's turn is running; if one is, wait for it to end first.
    comments). Read the code it touches.
 2. Check the work item's claims with a subagent (the `Agent` tool,
    `general-purpose`, `model: "sonnet"`, not a fork), so the check isn't anchored
-   on your reading. Its prompt holds the work item as step 0.1 defines it,
+   on your reading. Its prompt holds the work item as step 0.2 defines it,
    verbatim, and these instructions, with no reading, plan or hypothesis of yours.
    Have it:
    - only read: no edits, commits, pushes or PR comments;
@@ -162,7 +185,7 @@ only while no reviewer's turn is running; if one is, wait for it to end first.
    line `Claim check:` and step 1.2's report, verbatim; your preflight result,
    each check's name and status, quoting the user's words for any stale check
    they accepted; and every answer or decision the user has given since step
-   0.1, verbatim. Each reviewer then writes its `Reading:` of the work item and
+   0.2, verbatim. Each reviewer then writes its `Reading:` of the work item and
    ends its turn. Don't wait for it.
 
 ## 2. Implement and open the PR
@@ -190,7 +213,7 @@ only while no reviewer's turn is running; if one is, wait for it to end first.
    reviewer as a `general-purpose` subagent whose prompt says it runs as a
    subagent, gives its skill file
    (`${CLAUDE_PLUGIN_ROOT}/skills/<name>/SKILL.md`) to read and follow, and
-   gives as its arguments the PR number, the work item as step 0.1 defines it
+   gives as its arguments the PR number, the work item as step 0.2 defines it
    (with every user decision since, and any stale check the user accepted,
    quoting their words), then a line `Claim check:` and step 1.2's report,
    verbatim. Run the correctness reviewer through its Round 1 first, then the
@@ -275,10 +298,10 @@ No `PushNotification`, no wait for the user. Once no reviewer's turn is running,
 fix each check the report names:
 
 - `devcontainer`: run its `action`;
-- `plugin`: unless `--check plugin` now comes back `ok` (your own preflight's
-  pull may have done it), run its `action` and check again as step 0.2 does. If
+- `plugin`: unless `--check plugin` now comes back `ok` (your fix for the other
+  reviewer may have done it), run its `action` and check again as step 0.1 does. If
   the pull is refused, handle it as
-  [A report the user clears](#a-report-the-user-clears), quoting what step 0.2
+  [A report the user clears](#a-report-the-user-clears), quoting what step 0.1
   says to quote;
 - `branch` (local HEAD isn't the PR head): push the local commits the PR head
   lacks, once you know why they're there.
@@ -295,8 +318,8 @@ Tell the user what the reviewer reported and wait. Once they say it's fixed:
 - for a stale `plugin` or `skill`, replace the reviewer, since its session can't
   refresh the skill it loaded (the plugin README's "Freshness preflight" says
   why). `SendMessage` it that a new reviewer replaces it and it should stop, then
-  start the new one as step 0.1 says, in the turn the user's reply started. Catch
-  it up as step 0.1 says for a card-started one, and use its id from then on.
+  start the new one as step 0.2 says, in the turn the user's reply started. Catch
+  it up as step 0.2 says for a card-started one, and use its id from then on.
   When only `skill` is stale there's nothing for the user to fix: ask for their
   go-ahead, since the start needs a turn their message began;
 - otherwise, message that reviewer to run its preflight again and, once it has
