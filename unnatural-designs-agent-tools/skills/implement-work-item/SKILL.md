@@ -255,12 +255,14 @@ Relay the user's decision to both reviewers as above, then continue.
 
 1. Decide each finding, from either reviewer, on its merits, never by deference:
    **accept** or **dispute** (explain concretely why it's wrong or out of scope).
-2. Fix each accepted finding in a new commit, never an amend. For a cleanup
-   finding, apply its diff from the cleanup reviewer's final message locally
-   (save it to a file, then `git apply -3`, since it's against the head that
-   reviewer reviewed), check the result, and commit it. Validate, then push.
-3. Reply on every reviewer thread with its disposition (the fix commit, or why
-   it was dropped). Reviewers resolve threads, not you.
+2. Fix the accepted findings. For a cleanup finding, apply its diff from the
+   cleanup reviewer's final message locally (save it to a file, then
+   `git apply -3`, since it's against the head that reviewer reviewed) and check
+   the result. Commit the fixes as new commits, never by amending existing ones.
+   How many is up to you: one commit can fix several findings, and one finding can
+   take several commits. Validate, then push.
+3. Reply on every reviewer thread with its disposition (the commit or commits that
+   fixed it, or why it was dropped). Reviewers resolve threads, not you.
 4. `SendMessage` **both** reviewers (their `local_…` ids) the same round: every
    disposition, marked with the reviewer and thread id it answers (a joined
    thread's disposition reaches both), the fix commits, the old and new head
@@ -306,8 +308,8 @@ Tell the user what the reviewer reported and wait. Once they say it's fixed:
   or the logs point at something the PR doesn't touch. Don't fix it in this PR;
   surface it to the user with that evidence (in step 5's summary, or a brief
   `PushNotification` and message if you've already notified).
-- **Caused by the PR**: fix (new commit), validate, push, and send the fix to
-  both reviewers as a round.
+- **Caused by the PR**: fix it (in new commits, never an amend), validate, push,
+  and send the fix to both reviewers as a round.
 
 ### A merge conflict
 
