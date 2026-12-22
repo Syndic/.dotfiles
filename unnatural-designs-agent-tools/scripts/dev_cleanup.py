@@ -27,7 +27,7 @@ AUTO, CONFIRM, REPORT = "auto", "confirm", "report"
 ACTIONABLE = (AUTO, CONFIRM)
 STOPPED = ("exited", "created", "dead")
 # apply executes in this order: a worktree must be gone before its branch,
-# a container before its image.
+# a container before its image and volumes.
 KIND_ORDER = ["worktree-stale", "container", "worktree", "branch", "image", "volume"]
 
 DEFAULT_CONFIG: dict[str, object] = {
@@ -1035,15 +1035,16 @@ def checkout_branch(ctx: Context, folder: str, notes: list[str]) -> Item | None:
 
 
 def checkout_docker(folder: str, state: DockerState) -> list[Item]:
-    """The devcontainers on `folder`, their image, and the docker-in-docker volumes that stay
-    behind. Named volumes are never offered here: `docker rm -v` takes only anonymous ones."""
+    """The devcontainers on `folder`, their image, and their docker-in-docker volumes. No other
+    named volume is offered: checkouts share those as caches."""
     own = [c for c in state.containers
            if FOLDER_LABEL in c["labels"] and same_path(c["labels"][FOLDER_LABEL], folder)]
     items = [container_item(c, folder, CONFIRM, f"this checkout's; container is {c['state']}")
              for c in own]
 
     folders = {folder} | {c["labels"][FOLDER_LABEL] for c in own}
-    others = {c["image_id"] for c in state.containers if c not in own}
+    foreign = [c for c in state.containers if c not in own]
+    others = {c["image_id"] for c in foreign}
     for image in state.images:
         tag = vsc_tag(image)
         if tag is None or map_vsc_image(tag.rsplit(":", 1)[0], folders) is None:
@@ -1054,12 +1055,15 @@ def checkout_docker(folder: str, state: DockerState) -> list[Item]:
                           size_bytes=image["size"]))
 
     mounted = {v for c in own for v in c["volumes"]}
+    shared = {v for c in foreign for v in c["volumes"]}
     owners = dind_owners(folders)
     for v in state.volumes:
         m = DIND_VOLUME.fullmatch(v["name"])
         if m and (v["name"] in mounted or m.group("id") in owners):
-            items.append(Item(f"volume:{v['name']}", "volume", REPORT, v["name"],
-                              "docker-in-docker volume; kept until its worktree is gone",
+            tier, reason = ((REPORT, "another checkout's container mounts it")
+                            if v["name"] in shared
+                            else (CONFIRM, "docker-in-docker volume of this checkout"))
+            items.append(Item(f"volume:{v['name']}", "volume", tier, v["name"], reason,
                               path=folder, size_bytes=state.sizes.get(v["name"])))
     return items
 
@@ -1308,7 +1312,7 @@ def apply(ctx: Context, ids: Sequence[str]) -> dict[str, object]:
     # named volumes: reap what is now auto-tier until nothing new appears, and hand back
     # anything that now needs confirming. Only Docker state changed. Items the report already
     # showed are the user's answered question, so only newly exposed ones count. Never for a
-    # single checkout: this looks machine-wide, and removes named docker-in-docker volumes.
+    # single checkout: this looks machine-wide.
     follow_up: list[dict[str, object]] = []
     handled = set(fresh) | {d["id"] for d in done} | {s["id"] for s in skipped}
     while ctx.folder is None and (reaped or any(i["kind"] == "worktree" for i in queue)):

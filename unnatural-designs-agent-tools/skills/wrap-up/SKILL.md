@@ -14,8 +14,8 @@ or deleting an artifact.
 
 Script: `${CLAUDE_PLUGIN_ROOT}/scripts/dev_cleanup.py`, run with `python3` on the
 host. Its `--folder` scope finds what belongs to this checkout and decides what is
-safe to delete; you present its answer and never delete a branch, container or image
-yourself.
+safe to delete; you present its answer and never delete a branch, container, image or
+volume yourself.
 
 **The checkout.** `<checkout>` below is the `cwd` that `get_session` with `"self"`
 returns. Without session tools (for example in the CLI), it's the working directory
@@ -101,7 +101,8 @@ for the report.
    user hasn't opened it) and it has no open PR of its own. Skip one whose state
    is `failed` or missing, or that the app refuses to archive. Never archive this
    session: that's the user's last step.
-2. **Remove the devcontainer, its image and the branch.** First make
+2. **Remove the devcontainer, its image, its docker-in-docker volumes and the
+   branch.** First make
    sure no other session is busy in this checkout, since it may be using the
    container or the branch: call `list_sessions` with `limit: 1000`, and look for a
    `cwd` inside the checkout whose `state` is `working` or `needs_input`. If there is
@@ -155,9 +156,7 @@ End with one message:
 - **Part A:** the loose ends; or what was done, and what was skipped and why. In
   that second case also:
   - the remote branch, if it still exists;
-  - each `report` item, with its reason. For a `volume`, add its size, and that
-    `/dev-cleanup` offers it once the worktree is gone: docker-in-docker volumes
-    are named, and this skill never removes a named volume;
+  - each `report` item, with its reason;
   - that the session is ready to archive, after anything that is still there
     because it was skipped or couldn't be checked. The worktree stays until then,
     because it is this session's working directory.

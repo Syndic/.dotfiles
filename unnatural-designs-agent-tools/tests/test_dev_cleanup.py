@@ -1111,27 +1111,50 @@ def test_folder_on_a_detached_head_has_no_branch_item(repo) -> None:
 
 
 @pytest.mark.parametrize("state", ["exited", "running"])
-def test_folder_takes_down_the_devcontainer_and_keeps_named_volumes(repo, state: str) -> None:
+def test_folder_takes_down_the_devcontainer_and_its_dind_volumes(repo, state: str) -> None:
     wt = repo.worktree("calm-cow-222222")
-    named = [*dind(wt), "ud-cache"]
+    pair = dind(wt)
+    mounts = [*pair, "ud-cache", "a" * 64]
     docker = FakeDocker(
         images=[vsc_image("sha256:v", wt)],
-        containers=[{**container("c", str(wt), state, "sha256:v"), "volumes": [*named, "a" * 64]}],
-        volumes=[*map(volume, named), volume("a" * 64, anonymous=True)])
+        containers=[{**container("c", str(wt), state, "sha256:v"), "volumes": mounts}],
+        volumes=[*map(volume, [*pair, "ud-cache"]), volume("a" * 64, anonymous=True)])
     ctx = scoped(repo, wt, docker=docker)
     found = items(ctx)
-    assert {i["title"] for i in found.values() if i["kind"] == "volume"} == set(dind(wt))
-    assert all(i["tier"] == dc.REPORT for i in found.values() if i["kind"] == "volume")
+    assert {i["title"] for i in found.values() if i["kind"] == "volume"} == set(pair)
 
     result = dc.apply(ctx, list(found))
-    assert [d["id"] for d in result["done"]] == [f"container:c:{state}", "image:sha256:v"]
+    assert [d["id"] for d in result["done"]] == [
+        f"container:c:{state}", "image:sha256:v", *(f"volume:{v}" for v in pair)]
     assert docker.calls == [("stop", "c"), ("rm", "-v", "c"),
-                            ("ps", "-aq", "--filter", "ancestor=sha256:v"), ("rmi", "sha256:v")]
-    assert [v["name"] for v in docker.volumes()] == named
-    assert result["follow_up"] == [] and wt.exists()
+                            ("ps", "-aq", "--filter", "ancestor=sha256:v"), ("rmi", "sha256:v"),
+                            *(("volume", "rm", v) for v in pair)]
+    assert [v["name"] for v in docker.volumes()] == ["ud-cache"]
+    assert result["follow_up"] == [] and wt.exists() and items(ctx) == {}
 
-    # With the container gone, the docker-in-docker pair is still traced and reported.
-    assert {i["title"] for i in items(ctx).values()} == set(dind(wt))
+
+def test_folder_offers_dind_volumes_whose_container_is_already_gone(repo) -> None:
+    wt = repo.worktree("calm-cow-222222")
+    docker = FakeDocker(volumes=[volume(v, dangling=True) for v in [*dind(wt), "ud-cache"]])
+    ctx = scoped(repo, wt, docker=docker)
+    assert {d["id"] for d in dc.apply(ctx, list(items(ctx)))["done"]} == {
+        f"volume:{v}" for v in dind(wt)}
+    assert [v["name"] for v in docker.volumes()] == ["ud-cache"]
+
+
+def test_folder_keeps_a_dind_volume_another_checkout_mounts(repo) -> None:
+    wt, other = repo.worktree("calm-cow-222222"), repo.worktree("busy-bee-444444")
+    shared, own = dind(wt)
+    docker = FakeDocker(
+        containers=[{**container("c", str(wt), "running"), "volumes": [shared, own]},
+                    {**container("c-other", str(other), "exited"), "volumes": [shared]}],
+        volumes=[volume(shared), volume(own)])
+    ctx = scoped(repo, wt, docker=docker)
+    found = items(ctx)
+    assert found[f"volume:{shared}"]["tier"] == dc.REPORT
+    assert found[f"volume:{own}"]["tier"] == dc.CONFIRM
+    dc.apply(ctx, list(found))
+    assert [v["name"] for v in docker.volumes()] == [shared]
 
 
 def test_folder_keeps_an_image_another_container_uses(repo) -> None:
@@ -1148,15 +1171,18 @@ def test_folder_keeps_an_image_another_container_uses(repo) -> None:
     assert not any(call[0] == "rmi" for call in docker.calls)
 
 
-def test_folder_keeps_the_image_of_a_container_that_will_not_stop(repo) -> None:
+def test_folder_keeps_what_a_container_that_will_not_stop_uses(repo) -> None:
     wt = repo.worktree("calm-cow-222222")
+    pair = dind(wt)
     docker = FakeDocker(images=[vsc_image("sha256:v", wt)], failing=["stop"],
-                        containers=[container("c", str(wt), "running", "sha256:v")])
+                        containers=[{**container("c", str(wt), "running", "sha256:v"),
+                                     "volumes": pair}],
+                        volumes=[volume(v) for v in pair])
     ctx = scoped(repo, wt, docker=docker)
     result = dc.apply(ctx, list(items(ctx)))
     assert result["done"] == []
-    assert [s["reason"] for s in result["skipped"]] == ["stop refused",
-                                                        "a container still uses this image"]
+    assert [s["reason"] for s in result["skipped"]] == [
+        "stop refused", "a container still uses this image", *["volume is in use"] * 2]
 
 
 def test_folder_never_touches_other_checkouts(repo) -> None:

@@ -41,11 +41,11 @@ unchanged.
   ends: unpushed work, an open PR or issue, sessions it started that are still busy, and
   follow-ups only the conversation knows about. If it finds any, it reports them and leaves the
   session's resources alone. If not, it archives the sessions this one started and removes this
-  checkout's devcontainer, its merged branch and its review report. Either way it fast-forwards
-  the repo's main worktree and offers to delete review reports that other sessions left behind.
-  A **review report** is a private claude.ai artifact about one PR, titled
-  `<repo>#<number> — What changed`. No skill here publishes one yet, so for now `wrap-up` finds
-  none.
+  checkout's devcontainer (with its image and docker-in-docker volumes), its merged branch and
+  its review report. Either way it fast-forwards the repo's main worktree and offers to delete
+  review reports that other sessions left behind. A **review report** is a private claude.ai
+  artifact about one PR, titled `<repo>#<number> — What changed`. No skill here publishes one
+  yet, so for now `wrap-up` finds none.
 - **`dev-cleanup`**: reaps what archived sessions leave behind, across the whole machine. It
   has no hooks or schedules.
 
@@ -359,8 +359,10 @@ limit them to the checkout holding that path, which is still in use:
 - **Devcontainers** labelled with the checkout, running or not: `docker stop`, then
   `docker rm -v`.
 - **Their `vsc-*` image,** unless another checkout's container uses it.
-- **Docker-in-docker volumes:** only reported. No named volume is ever removed in this scope; a
-  machine-wide run offers this pair once the worktree is gone.
+- **Their docker-in-docker volumes,** unless another checkout's container mounts them. A
+  machine-wide run keeps them while the worktree exists, for its next `devcontainer up`; here
+  the work is done, so the space is worth more. No other named volume is touched: checkouts
+  share those as caches.
 
 The worktree itself is never offered, since the session asking runs in it. The session guard
 isn't consulted, and `--sessions` is refused: the guard keeps a machine-wide sweep away from
