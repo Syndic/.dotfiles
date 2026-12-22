@@ -33,11 +33,10 @@ subagents instead (step 3.3).
 ## 0. Check the plugin and skill, then start both reviewers
 
 Do this before you read the work item or any code. Run steps 0.1 and 0.2 in the turn
-the user's `/implement-work-item` started, with every command in the foreground:
-the app allows a `user_asked` start only in a turn the user's own message started,
-and a background command can let that turn end (the plugin README's "Reviewing a
-work item" says more). Only a check that needs the user moves the starts to a later
-turn, the one their reply starts.
+the user's `/implement-work-item` started, with every command in the foreground, or
+the app may refuse the starts (the plugin README's "Reviewing a work item" says
+why). Only a check that needs the user moves the starts to a later turn, the one
+their reply starts.
 
 1. **Check the plugin and skill:**
 
@@ -68,11 +67,10 @@ turn, the one their reply starts.
    - `prompt`: `/unnatural-designs-agent-tools:correctness-review-work-item PR to follow <work item>`
      or `/unnatural-designs-agent-tools:cleanup-review-work-item PR to follow <work item>`.
      The work item is the link the user gave, or their text verbatim, plus every
-     answer or decision the user has given about the work so far, verbatim,
-     including any stale check they accepted, by name. Never your paraphrase,
-     plan or summary: the reviewers exist to catch a misreading, and your words
-     would carry it over. Both reviewers get the same handoff; step 1.6 sends the
-     rest of it, and step 3.1 the PR.
+     answer or decision the user has given about the work so far, verbatim. Never
+     your paraphrase, plan or summary: the reviewers exist to catch a misreading,
+     and your words would carry it over. Both reviewers get the same handoff;
+     step 1.6 sends the rest of it, and step 3.1 the PR.
    - `background` (80+ characters): that the user's `/implement-work-item`
      started this session for this review, so it should load the skill its task
      names with the `Skill` tool; the repo's conventions; and that the user
@@ -130,7 +128,7 @@ foreground:
 | Their reply | What to do |
 |---|---|
 | They accept each stale check by name | Go on to step 0.2. |
-| They say they fixed `plugin`, and `skill` wasn't stale or they accept it | Run step 0.1 again, both checks. It goes on to step 0.2, or comes back here if a check they haven't accepted is stale. |
+| They say they fixed `plugin`, and `skill` wasn't stale or they accept it | Run step 0.1 again, both checks, and go where it says. |
 | `skill` is stale and they don't accept it | The run ends. |
 | They neither fix nor accept a stale `plugin` | The run ends. |
 

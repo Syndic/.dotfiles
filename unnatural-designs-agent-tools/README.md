@@ -220,9 +220,9 @@ A stale `skill`, or a `plugin` that is `user`-owned or whose pull is refused, go
 before any reviewer exists. Unless they accept it by name (below):
 
 - **A stale `plugin`** has to be fixed, and then the run continues in the same session if a rerun
-  finds neither check stale. The `skill` check compares the text this session loaded with the
-  default branch, not with the checkout, so a pass means the implementer is current, and the
-  reviewers it then starts load current text. If the user doesn't fix it, the run ends.
+  finds neither check stale. A `skill` pass (what it compares is below) means the implementer is
+  current, and the reviewers it then starts load current text. If the user doesn't fix it, the
+  run ends.
 - **A stale `skill`** ends the run, since the session would go on following the old text. The
   user runs `/implement-work-item` again in a new session. The implementer still pulls an
   `implementer`-owned `plugin` first, so that session loads the current skills.
