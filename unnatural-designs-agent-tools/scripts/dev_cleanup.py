@@ -5,7 +5,8 @@
 `auto` (safe without asking), `confirm` (ask first), or `report` (shown, never
 acted on). `apply --ids` recomputes the inventory and acts only on the named
 ids that are still present and actionable; see the plugin README ("dev-cleanup
-design") for what an id pins. Standard library only, because it runs on the host.
+design") for what an id pins. `--folder` limits either command to one checkout that
+is still in use. Standard library only, because it runs on the host.
 """
 import argparse
 import calendar
@@ -26,7 +27,7 @@ AUTO, CONFIRM, REPORT = "auto", "confirm", "report"
 ACTIONABLE = (AUTO, CONFIRM)
 STOPPED = ("exited", "created", "dead")
 # apply executes in this order: a worktree must be gone before its branch,
-# a container before its image.
+# a container before its image and volumes.
 KIND_ORDER = ["worktree-stale", "container", "worktree", "branch", "image", "volume"]
 
 DEFAULT_CONFIG: dict[str, object] = {
@@ -501,6 +502,11 @@ def image_refs(text: str) -> tuple[set[str], set[str]]:
     return set(DIGEST.findall(text)), tags
 
 
+def vsc_tag(image: dict) -> str | None:
+    """The image's `vsc-*` tag, if the devcontainer CLI built it."""
+    return next((t for t in image["tags"] if VSC_IMAGE.fullmatch(t.rsplit(":", 1)[0])), None)
+
+
 def image_repos(image: dict) -> set[str]:
     tagged = {t.rsplit(":", 1)[0] for t in image["tags"]}
     return tagged | {d.split("@", 1)[0] for d in image["digests"]}
@@ -574,6 +580,16 @@ def main_checkout(folder: str) -> str | None:
         return None
     common = res.out.strip()
     return os.path.dirname(common) if os.path.basename(common) == ".git" else None
+
+
+def checkout_root(folder: str) -> str | None:
+    """The top of the checkout holding `folder`; None unless it belongs to a main worktree."""
+    res = git(folder, "rev-parse", "--show-toplevel")
+    return res.out.strip() if res.ok and main_checkout(folder) else None
+
+
+def same_path(a: str, b: str) -> bool:
+    return os.path.realpath(a) == os.path.realpath(b)
 
 
 def commit_age_days(repo: str, rev: str, now: float) -> int | None:
@@ -722,6 +738,7 @@ class Context:
     github: GitHub
     docker: Docker
     fetch: bool = True
+    folder: str | None = None  # limit everything to this checkout (its root)
     now: float = field(default_factory=time.time)
     du: Callable[[str], int | None] = du_bytes
 
@@ -773,28 +790,38 @@ def branch_verdict(repo: str, prs: PrIndex, name: str, tip: str) -> tuple[str, s
     return tier, reason, pr["number"] if pr else None
 
 
-def inventory_repo(ctx: Context, repo: str, scope: Scope, running: list[dict], items: list[Item],
-                   notes: list[str]) -> None:
-    """Worktree + branch items for one main checkout; records its worktrees in `scope`."""
+def list_worktrees(ctx: Context, repo: str, notes: list[str]) -> list[dict[str, object]] | None:
+    """The repo's worktree entries, after a fetch; None if git can't list them."""
     if ctx.fetch:
         res = git(repo, "fetch", "--prune", "--quiet", "origin")
         notes.append(f"git fetch --prune {repo}: {'ok' if res.ok else res.err.strip()}")
     listing = git(repo, "worktree", "list", "--porcelain")
     if not listing.ok:
         notes.append(f"git worktree list failed in {repo}: {listing.err.strip()}")
+        return None
+    return parse_worktrees(listing.out)
+
+
+def pr_index(ctx: Context, repo: str) -> PrIndex:
+    return PrIndex(ctx.github, repo_slug(git(repo, "config", "--get", "remote.origin.url").out))
+
+
+def inventory_repo(ctx: Context, repo: str, scope: Scope, running: list[dict], items: list[Item],
+                   notes: list[str]) -> None:
+    """Worktree + branch items for one main checkout; records its worktrees in `scope`."""
+    entries = list_worktrees(ctx, repo, notes)
+    if entries is None:
         return
-    entries = parse_worktrees(listing.out)
     scope.registered.update(os.path.realpath(str(e["path"])) for e in entries)
     scope.known.update(str(e["path"]) for e in entries)
-    url = git(repo, "config", "--get", "remote.origin.url").out
-    prs = PrIndex(ctx.github, repo_slug(url))
+    prs = pr_index(ctx, repo)
     base = default_branch(repo)
     codex = expand(str(ctx.config["codex_worktrees"]))
 
     checked_out = {e["branch"] for e in entries if e["branch"] and not e["prunable"]}
     for entry in entries:
         path, head, branch = str(entry["path"]), str(entry.get("head", "")), entry["branch"]
-        if entry["bare"] or os.path.realpath(path) == os.path.realpath(repo):
+        if entry["bare"] or same_path(path, repo):
             continue
         under_root = any(is_within(path, r) for r in scope.roots)
         if entry["prunable"]:
@@ -833,9 +860,20 @@ def inventory_repo(ctx: Context, repo: str, scope: Scope, running: list[dict], i
         if name in checked_out or name == base_name:
             continue
         tier, reason, number = branch_verdict(repo, prs, name, tip)
-        items.append(Item(f"branch:{repo}:{name}@{tip}", "branch", tier, f"{name} in {repo}",
-                          reason, path=repo, age_days=commit_age_days(repo, tip, ctx.now),
-                          details={"repo": repo, "branch": name, "tip": tip, "pr": number}))
+        items.append(branch_item(ctx, repo, name, tip, tier, reason, number, where=repo))
+
+
+def branch_item(ctx: Context, repo: str, name: str, tip: str, tier: str, reason: str,
+                pr: int | None, where: str, **details: object) -> Item:
+    return Item(f"branch:{repo}:{name}@{tip}", "branch", tier, f"{name} in {where}", reason,
+                path=repo, age_days=commit_age_days(repo, tip, ctx.now),
+                details={"repo": repo, "branch": name, "tip": tip, "pr": pr, **details})
+
+
+def container_item(c: dict, folder: str, tier: str, reason: str) -> Item:
+    return Item(f"container:{c['id']}:{c['state']}", "container", tier, f"{c['name']} ({folder})",
+                reason, path=folder,
+                details={"container": c["id"], "image": c["image_id"], "volumes": c["volumes"]})
 
 
 SourceRefs = tuple[set[str], set[str], list[str]]
@@ -871,10 +909,7 @@ def inventory_docker(ctx: Context, state: DockerState, scope: Scope, items: list
         verdict = classify_container(os.path.exists(folder), c["state"], scope.owns(folder))
         if verdict is None:
             continue
-        items.append(Item(f"container:{c['id']}:{c['state']}", "container", verdict[0],
-                          f"{c['name']} ({folder})", verdict[1], path=folder,
-                          details={"container": c["id"], "image": c["image_id"],
-                                   "volumes": c["volumes"]}))
+        items.append(container_item(c, folder, *verdict))
 
     in_use = {c["image_id"] for c in containers}
     # Folders a vsc-* image might have been built for: everything known, its
@@ -886,7 +921,7 @@ def inventory_docker(ctx: Context, state: DockerState, scope: Scope, items: list
         guesses.update(subdirs(parent))
     mapped: set[str] = set()
     for image in images:
-        tag = next((t for t in image["tags"] if VSC_IMAGE.fullmatch(t.rsplit(":", 1)[0])), None)
+        tag = vsc_tag(image)
         if tag is None:
             continue
         claimed_images.add(image["id"])
@@ -978,8 +1013,80 @@ class Inventory:
     sources: dict[str, SourceRefs] = field(default_factory=dict)
 
 
+def checkout_branch(ctx: Context, folder: str, notes: list[str]) -> Item | None:
+    """The branch `folder` has checked out. Offered only from a linked worktree, which apply
+    detaches first."""
+    repo = main_checkout(folder)
+    entries = list_worktrees(ctx, repo, notes) if repo else None
+    entry = next((e for e in entries or [] if same_path(str(e["path"]), folder)), None)
+    if repo is None or entry is None:
+        notes.append(f"git doesn't list {folder} as a worktree")
+        return None
+    if not entry["branch"]:
+        notes.append(f"{folder} is on a detached HEAD, so there is no branch to delete")
+        return None
+    name, tip, base = str(entry["branch"]), str(entry["head"]), default_branch(repo)
+    tier, reason, number = branch_verdict(repo, pr_index(ctx, repo), name, tip)
+    if base == f"origin/{name}":
+        tier, reason = REPORT, "the default branch"
+    elif same_path(repo, folder):
+        tier, reason = REPORT, f"{reason}; kept, because it is checked out in the main worktree"
+    return branch_item(ctx, repo, name, tip, tier, reason, number, where=folder, worktree=folder)
+
+
+def checkout_docker(folder: str, state: DockerState) -> list[Item]:
+    """The devcontainers on `folder`, their image, and their docker-in-docker volumes. No other
+    named volume is offered: checkouts share those as caches."""
+    own = [c for c in state.containers
+           if FOLDER_LABEL in c["labels"] and same_path(c["labels"][FOLDER_LABEL], folder)]
+    items = [container_item(c, folder, CONFIRM, f"this checkout's; container is {c['state']}")
+             for c in own]
+
+    folders = {folder} | {c["labels"][FOLDER_LABEL] for c in own}
+    foreign = [c for c in state.containers if c not in own]
+    others = {c["image_id"] for c in foreign}
+    for image in state.images:
+        tag = vsc_tag(image)
+        if tag is None or map_vsc_image(tag.rsplit(":", 1)[0], folders) is None:
+            continue
+        tier, reason = ((REPORT, "another checkout's container uses it") if image["id"] in others
+                        else (CONFIRM, "built for this checkout"))
+        items.append(Item(f"image:{image['id']}", "image", tier, tag, reason, path=folder,
+                          size_bytes=image["size"]))
+
+    mounted = {v for c in own for v in c["volumes"]}
+    shared = {v for c in foreign for v in c["volumes"]}
+    owners = dind_owners(folders)
+    for v in state.volumes:
+        m = DIND_VOLUME.fullmatch(v["name"])
+        if m and (v["name"] in mounted or m.group("id") in owners):
+            tier, reason = ((REPORT, "another checkout's container mounts it")
+                            if v["name"] in shared
+                            else (CONFIRM, "docker-in-docker volume of this checkout"))
+            items.append(Item(f"volume:{v['name']}", "volume", tier, v["name"], reason,
+                              path=folder, size_bytes=state.sizes.get(v["name"])))
+    return items
+
+
+def collect_checkout(ctx: Context, folder: str, measure: bool) -> Inventory:
+    """Only what belongs to one checkout, without the session guard (why: the plugin README's
+    "One checkout")."""
+    notes: list[str] = []
+    summary: dict[str, object] = {"folder": folder}
+    branch = checkout_branch(ctx, folder, notes)
+    items = [branch] if branch else []
+    docker, why = read_docker(ctx.docker, sizes=measure)
+    if docker is None:
+        summary["docker"] = why
+    else:
+        items += checkout_docker(folder, docker)
+    return Inventory(items, notes, summary, Scope([]))
+
+
 def collect(ctx: Context, measure: bool = True) -> Inventory:
     """Every item. `measure=False` skips sizes, which apply doesn't need."""
+    if ctx.folder is not None:
+        return collect_checkout(ctx, ctx.folder, measure)
     cfg = ctx.config
     scope = Scope([expand(str(r)) for r in list(cfg["worktree_roots"]) + list(cfg["extra_roots"])])
     items: list[Item] = []
@@ -1028,7 +1135,8 @@ def disk_usage(ctx: Context, summary: dict[str, object]) -> None:
 
 def build_inventory(ctx: Context) -> dict[str, object]:
     inv = collect(ctx)
-    disk_usage(ctx, inv.summary)
+    if ctx.folder is None:
+        disk_usage(ctx, inv.summary)
     return {"version": 1, "generated_at": int(ctx.now), "items": [asdict(i) for i in inv.items],
             "summary": inv.summary, "notes": inv.notes}
 
@@ -1055,6 +1163,25 @@ def delete_branch(repo: str, branch: str, tip: str) -> tuple[bool, str]:
         return False, res.err.strip() or "update-ref refused"
     git(repo, "config", "--remove-section", f"branch.{branch}")
     return True, f"deleted branch {branch} (was {tip[:12]})"
+
+
+def detach_and_delete_branch(worktree: str, repo: str, branch: str, tip: str) -> tuple[bool, str]:
+    """Delete the branch `worktree` has checked out, leaving the worktree on a detached HEAD.
+
+    It detaches onto the default branch, not the old tip (why: the plugin README's "One
+    checkout")."""
+    dirty = worktree_dirty(worktree)
+    if dirty is not False:
+        return False, "uncommitted changes" if dirty else "could not read worktree status"
+    onto = default_branch(repo)
+    res = git(worktree, "switch", "--quiet", "--detach", *([onto] if onto else []))
+    if not res.ok:
+        return False, f"could not detach the worktree: {res.err.strip()}"
+    ok, msg = delete_branch(repo, branch, tip)
+    if ok:
+        return True, f"detached the worktree at {onto or tip[:12]}; {msg}"
+    back = git(worktree, "switch", "--quiet", branch)
+    return False, msg if back.ok else f"{msg}; the worktree is left detached: {back.err.strip()}"
 
 
 def apply_item(ctx: Context, item: dict[str, object]) -> tuple[bool, str]:
@@ -1120,7 +1247,10 @@ def apply_item(ctx: Context, item: dict[str, object]) -> tuple[bool, str]:
             parts.append(msg if ok else "kept branch: " + msg)
         return True, "; ".join(parts)
     if kind == "branch":
-        return delete_branch(str(details["repo"]), str(details["branch"]), str(details["tip"]))
+        target = str(details["repo"]), str(details["branch"]), str(details["tip"])
+        if "worktree" in details:
+            return detach_and_delete_branch(str(details["worktree"]), *target)
+        return delete_branch(*target)
     if kind == "container":
         cid = str(details["container"])
         if item["tier"] == CONFIRM:
@@ -1181,10 +1311,11 @@ def apply(ctx: Context, ids: Sequence[str]) -> dict[str, object]:
     # Removing a worktree orphans its devcontainer, and removing a container orphans its
     # named volumes: reap what is now auto-tier until nothing new appears, and hand back
     # anything that now needs confirming. Only Docker state changed. Items the report already
-    # showed are the user's answered question, so only newly exposed ones count.
+    # showed are the user's answered question, so only newly exposed ones count. Never for a
+    # single checkout: this looks machine-wide.
     follow_up: list[dict[str, object]] = []
     handled = set(fresh) | {d["id"] for d in done} | {s["id"] for s in skipped}
-    while reaped or any(i["kind"] == "worktree" for i in queue):
+    while ctx.folder is None and (reaped or any(i["kind"] == "worktree" for i in queue)):
         docker = read_docker(ctx.docker, sizes=False)[0]
         if docker is None:
             break
@@ -1247,6 +1378,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         cmd = sub.add_parser(name)
         cmd.add_argument("--sessions", help="sessions JSON file from the skill, or - for stdin; "
                                             "omitted means unavailable (all worktrees protected)")
+        cmd.add_argument("--folder", help="only the checkout holding this path, with no session "
+                                          "guard; not with --sessions")
         cmd.add_argument("--config", help=f"config JSON (default {DEFAULT_CONFIG_PATH})")
         cmd.add_argument("--no-fetch", action="store_true", help="skip git fetch --prune")
         if name == "apply":
@@ -1255,7 +1388,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     if os.path.exists("/.dockerenv") or os.path.exists("/run/.containerenv"):
         # In a container, host worktrees look missing and would be unregistered as stale.
         parser.error("run this on the host, not inside a container")
-    ctx = Context(config=load_config(args.config),
+    folder = None
+    if args.folder is not None:
+        if args.sessions is not None:
+            parser.error("--folder doesn't use the session guard, so it takes no --sessions")
+        folder = checkout_root(expand(args.folder))
+        if folder is None:
+            parser.error(f"not in a git checkout: {args.folder}")
+    ctx = Context(config=load_config(args.config), folder=folder,
                   sessions=load_sessions(read_json_arg(args.sessions), protect=[os.getcwd()]),
                   github=GitHub(), docker=Docker(), fetch=not args.no_fetch)
     result = build_inventory(ctx) if args.command == "inventory" else apply(ctx, args.ids)

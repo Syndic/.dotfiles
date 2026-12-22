@@ -218,6 +218,10 @@ def image(id_: str, created: str, tags=(), digests=(), size: int = 1) -> dict:
             "size": size}
 
 
+def vsc_image(id_: str, folder: Path) -> dict:
+    return image(id_, "2026", tags=[f"vsc-{folder.name}-{dc.folder_hash(str(folder))}:latest"])
+
+
 def test_classify_base_images_keeps_referenced_in_use_and_newest() -> None:
     repo = "ghcr.io/x/devcontainer-base"
     images = [
@@ -417,6 +421,10 @@ def repo(tmp_path: Path) -> Repo:
     return r
 
 
+def local_branches(repo: Repo) -> set[str]:
+    return set(git(repo.main, "branch", "--format=%(refname:short)").splitlines())
+
+
 def context(repo: Repo, index: dc.SessionIndex | None = None, github=None,
             docker=None) -> dc.Context:
     config = dict(dc.DEFAULT_CONFIG, worktree_roots=[str(repo.root)], extra_roots=[],
@@ -457,7 +465,7 @@ def test_merged_clean_worktree_with_archived_sessions_is_removed_with_its_branch
 
     assert [d["id"] for d in result["done"]] == [item["id"]]
     assert not wt.exists()
-    assert "claude/feature" not in git(repo.main, "branch", "--format=%(refname:short)")
+    assert "claude/feature" not in local_branches(repo)
     assert git(repo.main, "ls-remote", "origin", "claude/feature")  # remote untouched
 
 
@@ -499,7 +507,7 @@ def test_state_change_between_report_and_apply_is_skipped(repo) -> None:
 
     assert result["done"] == []
     assert "state changed" in result["skipped"][0]["reason"]
-    assert "claude/old" in git(repo.main, "branch", "--format=%(refname:short)")
+    assert "claude/old" in local_branches(repo)
 
 
 def test_delete_branch_refuses_a_moved_tip(repo) -> None:
@@ -510,7 +518,7 @@ def test_delete_branch_refuses_a_moved_tip(repo) -> None:
     git(repo.main, "switch", "-q", "main")
     ok, _ = dc.delete_branch(str(repo.main), "claude/racy", stale)
     assert not ok
-    assert "claude/racy" in git(repo.main, "branch", "--format=%(refname:short)")
+    assert "claude/racy" in local_branches(repo)
 
 
 def test_detached_worktrees_on_and_off_the_default_branch(repo) -> None:
@@ -751,8 +759,7 @@ def test_containers_follow_their_worktree(repo, tmp_path) -> None:
 
 def test_containers_and_images_outside_the_roots_are_report_only(repo) -> None:
     gone = str(repo.tmp / "external-drive" / "project")
-    tag = f"vsc-project-{dc.folder_hash(gone)}:latest"
-    docker = FakeDocker(images=[image("sha256:v", "2026", tags=[tag])],
+    docker = FakeDocker(images=[vsc_image("sha256:v", Path(gone))],
                         containers=[container("c", gone, "exited", image_id="sha256:v")])
     found = items(context(repo, docker=docker))
     assert found["container:c:exited"]["tier"] == dc.REPORT
@@ -890,8 +897,7 @@ def test_ownerless_anonymous_volumes_are_auto(repo) -> None:
 
 def test_apply_refuses_an_image_a_container_still_uses(repo) -> None:
     gone = str(repo.root / "r" / "review-318-8a45c8")
-    tag = f"vsc-review-318-8a45c8-{dc.folder_hash(gone)}:latest"
-    docker = FakeDocker(images=[image("sha256:m", "2026", tags=[tag])],
+    docker = FakeDocker(images=[vsc_image("sha256:m", Path(gone))],
                         containers=[container("c", gone, "running", image_id="sha256:m")])
     ctx = context(repo, docker=docker)
     result = dc.apply(ctx, ["image:sha256:m"])
@@ -900,8 +906,7 @@ def test_apply_refuses_an_image_a_container_still_uses(repo) -> None:
 
 def test_removing_a_worktree_reaps_its_stopped_container_and_offers_its_image(repo) -> None:
     wt = repo.worktree("calm-cow-222222")
-    tag = f"vsc-calm-cow-222222-{dc.folder_hash(str(wt))}:latest"
-    docker = FakeDocker(images=[image("sha256:v", "2026", tags=[tag])],
+    docker = FakeDocker(images=[vsc_image("sha256:v", wt)],
                         containers=[container("c", str(wt), "exited", image_id="sha256:v")])
     ctx = context(repo, sessions((str(wt), True, False)), docker=docker)
     found = items(ctx)
@@ -1015,6 +1020,219 @@ def test_follow_up_offers_only_what_the_apply_exposed(repo) -> None:
         f"volume:{v}" for v in dind(reaped)]
     assert result["follow_up"] == []  # the report's confirm items were already answered
     assert {f"volume:{v['name']}" for v in docker.volumes()} == declined
+
+
+# --------------------------------------------------------------------------- #
+# One checkout (--folder)
+# --------------------------------------------------------------------------- #
+
+
+def merged_worktree(repo: Repo, name: str, branch: str) -> tuple[Path, dict]:
+    """A worktree whose branch has a merged PR containing its tip, and that PR."""
+    wt = repo.worktree(name, branch=branch)
+    return wt, pr(7, "MERGED", branch, repo.commit(wt, f"{name}.txt"))
+
+
+def scoped(repo: Repo, folder: Path, **kwargs) -> dc.Context:
+    ctx = context(repo, **kwargs)
+    ctx.folder = str(folder)
+    return ctx
+
+
+def test_folder_deletes_a_merged_branch_after_detaching_its_worktree(repo) -> None:
+    wt, merged = merged_worktree(repo, "calm-cow-222222", "claude/done")
+    # The asking session is live, and that doesn't block its own checkout.
+    live = sessions((str(wt), False, True))
+    ctx = scoped(repo, wt, index=live, github=FakeGitHub([merged]))
+    item = only(items(ctx), "branch", branch="claude/done")
+    assert item["tier"] == dc.CONFIRM
+
+    result = dc.apply(ctx, [item["id"]])
+    assert [d["id"] for d in result["done"]] == [item["id"]]
+    assert "claude/done" not in local_branches(repo)
+    assert wt.exists() and git(wt, "status", "--porcelain", "--branch") == "## HEAD (no branch)"
+
+    # Once the session is archived, a machine-wide run still offers the worktree.
+    archived = context(repo, sessions((str(wt), True, False)), FakeGitHub([merged]))
+    assert only(items(archived), "worktree", path=str(wt))["tier"] == dc.CONFIRM
+
+
+def test_folder_keeps_a_branch_with_unpushed_commits(repo) -> None:
+    wt, merged = merged_worktree(repo, "calm-cow-222222", "claude/done")
+    repo.commit(wt, "late")
+    ctx = scoped(repo, wt, github=FakeGitHub([merged]))
+    item = only(items(ctx), "branch", branch="claude/done")
+    assert item["tier"] == dc.REPORT and "unpushed" in item["reason"]
+    assert dc.apply(ctx, [item["id"]])["done"] == []
+    assert git(wt, "branch", "--show-current") == "claude/done"
+
+
+def test_folder_keeps_the_branch_of_a_worktree_that_became_dirty(repo) -> None:
+    wt, merged = merged_worktree(repo, "calm-cow-222222", "claude/done")
+    ctx = scoped(repo, wt, github=FakeGitHub([merged]))
+    item = only(items(ctx), "branch", branch="claude/done")
+    (wt / "late.txt").write_text("mine")
+    assert dc.apply(ctx, [item["id"]])["skipped"][0]["reason"] == "uncommitted changes"
+    assert git(wt, "branch", "--show-current") == "claude/done"
+
+
+def test_folder_reattaches_the_worktree_when_the_delete_is_refused(repo, monkeypatch) -> None:
+    wt, merged = merged_worktree(repo, "calm-cow-222222", "claude/done")
+    ctx = scoped(repo, wt, github=FakeGitHub([merged]))
+    item = only(items(ctx), "branch", branch="claude/done")
+    monkeypatch.setattr(dc, "delete_branch", lambda *_: (False, "update-ref refused"))
+    assert dc.apply(ctx, [item["id"]])["skipped"][0]["reason"] == "update-ref refused"
+    assert git(wt, "branch", "--show-current") == "claude/done"
+
+
+def test_folder_only_reports_the_branch_of_the_main_worktree(repo) -> None:
+    git(repo.main, "switch", "-q", "-c", "claude/done")
+    merged = pr(7, "MERGED", "claude/done", repo.commit(repo.main, "work"))
+    ctx = scoped(repo, repo.main, github=FakeGitHub([merged]))
+    item = only(items(ctx), "branch", branch="claude/done")
+    assert item["tier"] == dc.REPORT
+    assert "PR #7 is merged" in item["reason"] and "main worktree" in item["reason"]
+    assert dc.apply(ctx, [item["id"]])["done"] == []
+    assert git(repo.main, "branch", "--show-current") == "claude/done"
+
+
+def test_folder_never_offers_the_default_branch(repo) -> None:
+    git(repo.main, "switch", "-q", "--detach")
+    wt = repo.root / "r" / "on-main"
+    git(repo.main, "worktree", "add", "-q", str(wt), "main")
+    github = FakeGitHub([pr(7, "MERGED", "main", repo.head(wt))])
+    item = only(items(scoped(repo, wt, github=github)), "branch", branch="main")
+    assert (item["tier"], item["reason"]) == (dc.REPORT, "the default branch")
+
+
+def test_folder_on_a_detached_head_has_no_branch_item(repo) -> None:
+    report = dc.build_inventory(scoped(repo, repo.worktree("calm-cow-222222")))
+    assert report["items"] == [] and "detached HEAD" in report["notes"][0]
+
+
+@pytest.mark.parametrize("state", ["exited", "running"])
+def test_folder_takes_down_the_devcontainer_and_its_dind_volumes(repo, state: str) -> None:
+    wt = repo.worktree("calm-cow-222222")
+    pair = dind(wt)
+    mounts = [*pair, "ud-cache", "a" * 64]
+    docker = FakeDocker(
+        images=[vsc_image("sha256:v", wt)],
+        containers=[{**container("c", str(wt), state, "sha256:v"), "volumes": mounts}],
+        volumes=[*map(volume, [*pair, "ud-cache"]), volume("a" * 64, anonymous=True)])
+    ctx = scoped(repo, wt, docker=docker)
+    found = items(ctx)
+    assert {i["title"] for i in found.values() if i["kind"] == "volume"} == set(pair)
+
+    result = dc.apply(ctx, list(found))
+    assert [d["id"] for d in result["done"]] == [
+        f"container:c:{state}", "image:sha256:v", *(f"volume:{v}" for v in pair)]
+    assert docker.calls == [("stop", "c"), ("rm", "-v", "c"),
+                            ("ps", "-aq", "--filter", "ancestor=sha256:v"), ("rmi", "sha256:v"),
+                            *(("volume", "rm", v) for v in pair)]
+    assert [v["name"] for v in docker.volumes()] == ["ud-cache"]
+    assert result["follow_up"] == [] and wt.exists() and items(ctx) == {}
+
+
+def test_folder_offers_dind_volumes_whose_container_is_already_gone(repo) -> None:
+    wt = repo.worktree("calm-cow-222222")
+    docker = FakeDocker(volumes=[volume(v, dangling=True) for v in [*dind(wt), "ud-cache"]])
+    ctx = scoped(repo, wt, docker=docker)
+    assert {d["id"] for d in dc.apply(ctx, list(items(ctx)))["done"]} == {
+        f"volume:{v}" for v in dind(wt)}
+    assert [v["name"] for v in docker.volumes()] == ["ud-cache"]
+
+
+def test_folder_keeps_a_dind_volume_another_checkout_mounts(repo) -> None:
+    wt, other = repo.worktree("calm-cow-222222"), repo.worktree("busy-bee-444444")
+    shared, own = dind(wt)
+    docker = FakeDocker(
+        containers=[{**container("c", str(wt), "running"), "volumes": [shared, own]},
+                    {**container("c-other", str(other), "exited"), "volumes": [shared]}],
+        volumes=[volume(shared), volume(own)])
+    ctx = scoped(repo, wt, docker=docker)
+    found = items(ctx)
+    assert found[f"volume:{shared}"]["tier"] == dc.REPORT
+    assert found[f"volume:{own}"]["tier"] == dc.CONFIRM
+    dc.apply(ctx, list(found))
+    assert [v["name"] for v in docker.volumes()] == [shared]
+
+
+def test_folder_keeps_an_image_another_container_uses(repo) -> None:
+    wt, other = repo.worktree("calm-cow-222222"), repo.worktree("busy-bee-444444")
+    docker = FakeDocker(images=[vsc_image("sha256:v", wt)],
+                        containers=[container("c", str(wt), "running", "sha256:v")])
+    ctx = scoped(repo, wt, docker=docker)
+    ids = list(items(ctx))
+    docker._containers.append(container("c-other", str(other), "exited", "sha256:v"))
+    assert items(ctx)["image:sha256:v"]["tier"] == dc.REPORT
+
+    result = dc.apply(ctx, ids)
+    assert [d["id"] for d in result["done"]] == ["container:c:running"]
+    assert not any(call[0] == "rmi" for call in docker.calls)
+
+
+def test_folder_keeps_what_a_container_that_will_not_stop_uses(repo) -> None:
+    wt = repo.worktree("calm-cow-222222")
+    pair = dind(wt)
+    docker = FakeDocker(images=[vsc_image("sha256:v", wt)], failing=["stop"],
+                        containers=[{**container("c", str(wt), "running", "sha256:v"),
+                                     "volumes": pair}],
+                        volumes=[volume(v) for v in pair])
+    ctx = scoped(repo, wt, docker=docker)
+    result = dc.apply(ctx, list(items(ctx)))
+    assert result["done"] == []
+    assert [s["reason"] for s in result["skipped"]] == [
+        "stop refused", "a container still uses this image", *["volume is in use"] * 2]
+
+
+def test_folder_never_touches_other_checkouts(repo) -> None:
+    wt = repo.worktree("calm-cow-222222")
+    other, merged = merged_worktree(repo, "calm-cow-222222-b", "claude/other")
+    git(repo.main, "branch", "claude/loose", "claude/other")
+    loose = pr(8, "MERGED", "claude/loose", repo.head(other))
+    gone = repo.root / "r" / "eloquent-shannon-7eb6c5"
+    docker = FakeDocker(
+        images=[vsc_image("sha256:o", other), vsc_image("sha256:g", gone)],
+        containers=[container("c-other", str(other), "running", "sha256:o"),
+                    container("c-gone", str(gone), "exited", "sha256:g")],
+        volumes=[volume(v, dangling=True) for v in [*dind(gone), "a" * 64]])
+    index = sessions((str(other), True, False))
+    github = FakeGitHub([merged, loose])
+    ctx = scoped(repo, wt, index=index, github=github, docker=docker)
+    assert items(ctx) == {}
+
+    # Ids a machine-wide run offers don't work through the scope either.
+    ids = [i["id"] for i in items(context(repo, index, github, docker)).values()
+           if i["tier"] in dc.ACTIONABLE]
+    assert len(ids) >= 3
+    assert dc.apply(ctx, ids)["done"] == [] and docker.calls == []
+    assert other.exists() and {"claude/other", "claude/loose"} <= local_branches(repo)
+
+
+@pytest.fixture
+def on_host(monkeypatch) -> None:
+    """The tests run in a container, where main() refuses to."""
+    real = os.path.exists
+    markers = ("/.dockerenv", "/run/.containerenv")
+    monkeypatch.setattr(dc.os.path, "exists", lambda p: p not in markers and real(p))
+
+
+def test_folder_argument_resolves_to_its_checkout_root(repo, on_host, monkeypatch, capsys) -> None:
+    wt = repo.worktree("calm-cow-222222")
+    (wt / "sub").mkdir()
+    seen: list[dc.Context] = []
+    monkeypatch.setattr(dc, "build_inventory", lambda ctx: seen.append(ctx) or {})
+    assert dc.main(["inventory", "--folder", str(wt / "sub")]) == 0
+    assert seen[0].folder == str(wt)
+
+
+def test_folder_argument_is_validated(repo, on_host, capsys) -> None:
+    with pytest.raises(SystemExit):
+        dc.main(["inventory", "--folder", str(repo.tmp)])
+    assert "not in a git checkout" in capsys.readouterr().err
+    with pytest.raises(SystemExit):
+        dc.main(["inventory", "--folder", str(repo.main), "--sessions", "-"])
+    assert "takes no --sessions" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize("out,cache", [
