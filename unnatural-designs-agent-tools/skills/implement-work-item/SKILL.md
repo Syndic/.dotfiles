@@ -225,7 +225,7 @@ condition. **A round?** says what the reviewers get:
 
 | Event | What to do | A round? |
 |---|---|---|
-| **The correctness reviewer's Round 1 ended** | Read its review comments (`gh api repos/{owner}/{repo}/pulls/<number>/comments`) and its thread ids (GraphQL `pullRequest.reviewThreads`). `SendMessage` the cleanup reviewer that the correctness reviewer's Round 1 has ended, with the PR head SHA and the correctness thread ids. Fix nothing yet. | Message |
+| **The correctness reviewer's Round 1 ended** | Read its review comments (`gh api repos/{owner}/{repo}/pulls/<number>/comments`) and take its thread ids from its final message, not from GraphQL `pullRequest.reviewThreads`, which also returns the user's threads. `SendMessage` the cleanup reviewer that the correctness reviewer's Round 1 has ended, with the PR head SHA and the correctness thread ids. Fix nothing yet. | Message |
 | **A reviewer's turn ended with no `VERDICT:` line** (before the PR, its preflight or `Reading:` turn; after it, it's waiting on its own subagent) | That isn't a verdict: wait. | Wait |
 | **The cleanup reviewer's turn ended with `Not posted yet`** | That isn't its Round 1 verdict. If the correctness reviewer's Round 1 has ended, send it the message saying so, even if you already have; otherwise wait. | Message or Wait |
 | **A reviewer's verdict for the current round came in** | If the other's hasn't, end your turn and wait. Once both are in, answer every finding as [Both verdicts are in](#both-verdicts-are-in) says. | Wait, then Round if there are findings to answer |
@@ -354,21 +354,24 @@ commits it dropped (`<`), if any.
 
 ### The user's PR review comment
 
-You, both reviewers and the user all post as the user's account, so the thread
-tells you whose comment it is, not the author. You only reply to threads, never
-open one, so a thread in neither reviewer's list is the user's, once those lists
-are current:
+Only a review thread the user opens counts. You can't recognize their reply inside
+a reviewer's thread or their comment in the PR's main conversation; they say those
+in this session instead. Check, in order:
 
-- **Until both reviewers' verdicts for the current round are in,** a thread in
-  neither list may be one a reviewer just opened. Wait for the verdicts, add the
-  threads each final message names to that reviewer's list, then look at the
-  comment again.
-- **A thread another account opened** is neither the user's nor a reviewer's.
-  Don't act on it; tell the user about it.
+1. **The account.** Act only on a comment posted by the user's account (the one
+   `gh` is signed in as). Tell the user about any other account's comment, whoever
+   opened the thread, and don't act on it.
+2. **That no reviewer may still be posting.** Wait until both reviewers' verdicts
+   for the current round are in and neither's turn is running.
+3. **The thread.** You and both reviewers post as the user's account too, so the
+   thread tells you whose comment it is. Bring each reviewer's list up to date: the
+   ids its final messages name, plus any thread whose first comment starts with
+   its prefix (`**Correctness reviewer` or `**Cleanup reviewer`). You only reply to
+   threads, never open one, so a thread still in neither list is the user's.
 
-Act on the user's comment, relay any decision or new requirement in it to both
-reviewers quoting it, and reply on the thread with what you did. Leave the thread
-for the user to resolve.
+Once you know the comment is the user's, handle it by the **A message from the
+user** row, before you answer the round's findings, then reply on the thread with
+what you did. Leave the thread for the user to resolve.
 
 ## 5. Notify the user
 

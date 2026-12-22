@@ -158,11 +158,12 @@ and both reviewers' verdicts coming back; Round 1 is the reviewers' first pass.
 - **One channel to the user.** Reviewers report only to the implementer, which relays
   whatever needs the user and sends a push notification whenever it waits on them. The
   reviewer sessions are there to check in on, not to watch for notices.
-- **The user's PR comments.** The implementer handles a review comment the user leaves on the PR
-  like a message typed in its session, before or after it has notified them, and replies on the
-  thread. Since the author can't tell the user from the sessions, it goes by the thread: one in
-  neither reviewer's list of threads is the user's (the exact checks are under
-  `implement-work-item`'s **The user's PR review comment**).
+- **The user's PR comments.** The implementer handles a review thread the user opens on the PR
+  like a message typed in its session, before or after it has notified them, and replies on it.
+  The sessions post as the user's account, so a comment's author doesn't show who wrote it;
+  `implement-work-item`'s **The user's PR review comment** says how the implementer tells. It
+  doesn't recognize the user's reply inside a reviewer's thread or a comment in the PR's main
+  conversation: say those in its session.
 - **Escalation.** The implementer keeps a separate count of `VERDICT: <n> OPEN` rounds per
   reviewer; three in a row from one reviewer goes to the user.
 
