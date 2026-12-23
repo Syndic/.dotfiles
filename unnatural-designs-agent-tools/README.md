@@ -24,7 +24,9 @@ unchanged.
   user does, after their own review. It turns on Auto-fix with `mcp__ccd_pr__set_monitor` and
   publishes the report with the artifact tools; in auto mode, add that tool,
   `mcp__claude-artifacts__publish_files` and `mcp__claude-artifacts__edit_version` to
-  `permissions.allow` or the calls can be denied.
+  `permissions.allow` or the calls can be denied. (The skill publishes only with
+  `publish_files` today; `edit_version` is the artifact server's tool for small edits to a
+  published page.)
 - **`correctness-review-work-item`**: the **correctness reviewer**. It judges whether the PR
   correctly and completely addresses the work item: it runs `/code-review --comment`, reads
   changed docs as a newcomer would, re-checks each round's fixes, and replies to and resolves
@@ -180,8 +182,8 @@ beside GitHub's diff, on a phone too. It holds what changed in each file and why
 to that file in the PR's diff, then the review outcome, CI, and what wasn't verified.
 
 - **Published** by `implement-work-item` when both reviewers agree. The chat message then
-  carries only a headline, the link and anything the user has to decide. Without the artifact
-  tools, the report's contents are the chat message instead.
+  carries only a headline, the link and anything the user has to decide. If it can't
+  publish, the report's contents are the chat message instead.
 - **Updated in place** whenever the PR or its review state changes, until the PR merges or
   closes; the last update marks it final. The **Republish?** column of `implement-work-item`'s
   event table names each point. The app doesn't wake the implementer when CI passes, so the

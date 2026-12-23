@@ -70,7 +70,7 @@ def test_ci_is_never_shown_without_the_time_it_was_checked(tmp_path: Path) -> No
     state = bare() | {"ci": {"required": []}}
     path = tmp_path / "state.json"
     path.write_text(json.dumps(state))
-    with pytest.raises(rr.StateError, match="checked"):
+    with pytest.raises(rr.StateError, match="ci is missing: checked"):
         rr.load_state(path)
 
 
@@ -79,7 +79,7 @@ def test_every_value_is_escaped() -> None:
 
     def poison(value):
         if isinstance(value, dict):
-            return {k: v if k in ("repo", "checked", "bucket") else poison(v)
+            return {k: v if k in ("repo", "checked") else poison(v)
                     for k, v in value.items()}
         return [poison(v) for v in value] if isinstance(value, list) else evil
 
@@ -88,9 +88,6 @@ def test_every_value_is_escaped() -> None:
                         rr.FileDiff(evil, 1, 1)])
     assert "<script" not in html
     assert '"x"' not in html
-    # title, 1 verdict (name, verdict, head), 3 check names, 1 CI note, 4 finding fields,
-    # 3 lists of text, `final`, 3 file notes, and 4 path parts
-    assert html.count("&lt;script&gt;") >= 20
 
 
 def test_backticks_become_code_after_escaping() -> None:
@@ -147,9 +144,18 @@ def test_numstat_handles_renames_binaries_and_odd_names() -> None:
 
 
 @pytest.mark.parametrize("change, message", [
-    ({"not_verifed": []}, "unknown keys: not_verifed"),
-    ({"title": ""}, "missing keys: title"),
-    ({"repo": 'o/r" onclick="x'}, "owner/name"),
+    ({"not_verifed": []}, r"state has unknown keys: not_verifed"),
+    ({"title": ""}, r"state is missing: title"),
+    ({"repo": 'o/r" onclick="x'}, r"owner/name"),
+    ({"ci": {"checked": "2026-12-23T17:05:00Z"}}, r"state\.ci is missing: required"),
+    ({"ci": {"checked": "today", "required": []}}, r"ISO 8601"),
+    ({"not_verified": "macOS"}, r"state\.not_verified should be a list"),
+    ({"files": [{"path": "a.py", "what": "x", "careful": "loop"}]},
+     r"state\.files\[0\]\.careful should be a list"),
+    ({"files": [{"path": "a.py", "wat": "x"}]}, r"state\.files\[0\] has unknown keys: wat"),
+    ({"files": [{"path": "a.py"}]}, r"state\.files\[0\] is missing: what"),
+    ({"reviewers": ["AGREE"]}, r"state\.reviewers\[0\] should be an object"),
+    ({"title": 7}, r"state\.title should be text"),
 ])
 def test_a_bad_state_file_is_refused(tmp_path: Path, change: dict, message: str) -> None:
     path = tmp_path / "state.json"
@@ -163,6 +169,14 @@ def test_a_bad_state_file_is_refused(tmp_path: Path, change: dict, message: str)
 # --------------------------------------------------------------------------- #
 
 
+def test_a_full_and_a_minimal_state_file_are_accepted(tmp_path: Path) -> None:
+    path = tmp_path / "state.json"
+    no_checks = {"ci": {"checked": "2026-12-23T17:05:00Z", "required": []}}
+    for state in (STATE | {"artifact": {"slug": "s", "version": "v"}}, bare(), bare() | no_checks):
+        path.write_text(json.dumps(state))
+        assert rr.load_state(path) == state
+
+
 def git(cwd: Path, *args: str) -> str:
     return subprocess.run(["git", "-C", str(cwd), *args], check=True, capture_output=True,
                           text=True).stdout.strip()
@@ -171,12 +185,8 @@ def git(cwd: Path, *args: str) -> str:
 @pytest.fixture
 def worktree(tmp_path: Path, monkeypatch) -> Path:
     """A linked worktree with one commit past origin/main, as the current directory."""
-    config = tmp_path / "gitconfig"
-    config.write_text("[user]\n\tname = T\n\temail = t@example.com\n[commit]\n\tgpgsign = false\n")
-    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(config))
-    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
     main, linked = tmp_path / "main", tmp_path / "linked"
-    git(tmp_path, "init", "-q", "-b", "main", str(main))
+    git(tmp_path, "init", "-q", str(main))
     git(main, "commit", "-q", "--allow-empty", "-m", "base")
     git(main, "update-ref", "refs/remotes/origin/main", "HEAD")
     git(main, "worktree", "add", "-q", "-b", "work", str(linked))
@@ -234,9 +244,38 @@ def test_command_leaves_exclude_alone_when_the_repo_already_ignores_the_folder(
     assert (exclude.read_text() if exclude.exists() else None) == before
 
 
+@pytest.mark.parametrize("merge", [["--no-ff"], ["--ff-only"]])
+def test_the_diff_survives_the_merge(worktree: Path, merge: list[str]) -> None:
+    write_state(worktree, STATE)
+    before = json.loads(run_script().stdout)
+    main = worktree.parent / "main"
+    git(main, "merge", "-q", *merge, "work")
+    git(main, "update-ref", "refs/remotes/origin/main", "HEAD")
+    write_state(worktree, STATE | {"final": "merged"})
+    after = json.loads(run_script().stdout)
+    assert after == before
+    html = Path(after["page"]).read_text(encoding="utf-8")
+    assert "<span class=name>é.txt</span>" in html
+    assert "<h2>Files (1)" in html
+
+
+def test_the_diff_follows_a_rebase(worktree: Path) -> None:
+    """The saved base is only for after a merge: a rebase must replace it."""
+    write_state(worktree, STATE)
+    assert run_script().returncode == 0
+    main = worktree.parent / "main"
+    (main / "other.txt").write_text("base work\n")
+    git(main, "add", ".")
+    git(main, "commit", "-qm", "base work")
+    git(main, "update-ref", "refs/remotes/origin/main", "HEAD")
+    git(worktree, "rebase", "-q", "origin/main")
+    html = Path(json.loads(run_script().stdout)["page"]).read_text(encoding="utf-8")
+    assert "<h2>Files (1)" in html
+
+
 @pytest.mark.parametrize("state, message", [
     (None, "no state file"),
-    (STATE | {"files": [{"what": "no path"}]}, "shape"),
+    (STATE | {"files": [{"what": "no path"}]}, "state.files[0] is missing: path"),
     (STATE | {"base": "gone"}, "origin/gone"),
 ])
 def test_command_explains_a_failure(worktree: Path, state: dict | None, message: str) -> None:

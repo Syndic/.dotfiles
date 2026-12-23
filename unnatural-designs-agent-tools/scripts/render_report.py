@@ -5,15 +5,16 @@
 
 Reads `.implement-work-item/pr-<n>.json` at the root of the current worktree and
 writes `pr-<n>.html` beside it, taking the files and their line counts from
-`git diff` against the PR's base. Adds that folder to the repo's
-`info/exclude` unless git already ignores it. Never writes the state file.
+`git diff` against the PR's base. Saves the commit it diffed from as `pr-<n>.base`,
+for rendering after a merge. Adds that folder to the repo's `info/exclude` unless
+git already ignores it. Never writes the state file.
 
 Prints JSON: `page` (the path to publish), `title` (the artifact's title) and
 `warnings` (files with no note, notes for files no longer in the diff). A state file
 it can't use exits 1 with the reason on stderr.
 
-The state file is a JSON object. Text may use `backticks` for code; every value is
-escaped.
+The state file is a JSON object; `SHAPE` below checks it. Text may use `backticks`
+for code; every value is escaped.
 
     repo             "owner/name" (required)
     title            the PR's title (required)
@@ -21,9 +22,9 @@ escaped.
     reviewers        [{"name", "verdict", "head"}]: each one's latest verdict and
                      the head it was given for
     ci               {"checked", "required", "notes"}: `checked` is when `required`
-                     was read (ISO 8601, required), `required` is the output of
-                     `gh pr checks <n> --required --json name,bucket`, `notes` is a
-                     list of text
+                     was read (`date -Iseconds`), `required` is the output of
+                     `gh pr checks <n> --required --json name,bucket` (`[]` if the
+                     repo requires none), `notes` is a list of text
     files            [{"path", "what", "why", "careful"}], in the order to show them;
                      `careful` is a list of the parts worth a careful look
     findings         [{"reviewer", "finding", "outcome", "detail"}]
@@ -49,8 +50,21 @@ from datetime import datetime
 from pathlib import Path
 
 FOLDER = ".implement-work-item"
-STATE_KEYS = {"repo", "title", "base", "reviewers", "ci", "files", "findings", "review_notes",
-              "not_verified", "skipped_rebases", "final", "artifact"}
+# What `check_shape` accepts for the state file. A key ending in `!` is required.
+SHAPE = {
+    "repo!": str,
+    "title!": str,
+    "base!": str,
+    "reviewers": [{"name!": str, "verdict!": str, "head": str}],
+    "ci": {"checked!": str, "required!": [{"name!": str, "bucket!": str}], "notes": [str]},
+    "files": [{"path!": str, "what!": str, "why": str, "careful": [str]}],
+    "findings": [{"reviewer!": str, "finding!": str, "outcome!": str, "detail": str}],
+    "review_notes": [str],
+    "not_verified": [str],
+    "skipped_rebases": [str],
+    "final": str,
+    "artifact": {"slug!": str, "version!": str},
+}
 # `gh pr checks` buckets, in the order the summary lists them.
 BUCKETS = {"fail": "failed", "cancel": "cancelled", "pending": "running", "pass": "passed",
            "skipping": "skipped"}
@@ -93,6 +107,19 @@ def parse_numstat(out: str) -> list[FileDiff]:
     return files
 
 
+def diff_base(root: Path, base: str, head: str, saved: Path) -> str:
+    """The commit the PR's diff starts from, saved to `saved` while it can be computed.
+
+    Once a merge commit or a fast-forward puts `head` on the base branch, their merge
+    base is `head` itself and the diff would be empty, so the saved one is used.
+    """
+    start = git(root, "merge-base", f"origin/{base}", head).strip()
+    if start == head and saved.exists():
+        return saved.read_text().strip()
+    saved.write_text(f"{start}\n")
+    return start
+
+
 def ensure_ignored(root: Path) -> None:
     """Exclude FOLDER for every worktree of the repo, unless git already ignores it."""
     probe = subprocess.run(["git", "-C", str(root), "check-ignore", "-q", f"{FOLDER}/x"])
@@ -112,6 +139,32 @@ def ensure_ignored(root: Path) -> None:
 # --------------------------------------------------------------------------- #
 
 
+def check_shape(value: object, shape: object, where: str) -> None:
+    """Refuse a value that isn't in `shape`, naming the part that's wrong.
+
+    Without this a misspelled key would drop its text from the page unnoticed, and a
+    string where a list belongs would become one bullet per letter.
+    """
+    if isinstance(shape, dict):
+        if not isinstance(value, dict):
+            raise StateError(f"{where} should be an object")
+        keys = {key.rstrip("!"): sub for key, sub in shape.items()}
+        if unknown := sorted(set(value) - set(keys)):
+            raise StateError(f"{where} has unknown keys: {', '.join(unknown)}")
+        required = [key.rstrip("!") for key in shape if key.endswith("!")]
+        if missing := [key for key in required if value.get(key, "") == ""]:
+            raise StateError(f"{where} is missing: {', '.join(missing)}")
+        for key, part in value.items():
+            check_shape(part, keys[key], f"{where}.{key}")
+    elif isinstance(shape, list):
+        if not isinstance(value, list):
+            raise StateError(f"{where} should be a list")
+        for index, part in enumerate(value):
+            check_shape(part, shape[0], f"{where}[{index}]")
+    elif not isinstance(value, shape):
+        raise StateError(f"{where} should be text")
+
+
 def load_state(path: Path) -> dict:
     try:
         state = json.loads(path.read_text())
@@ -119,17 +172,14 @@ def load_state(path: Path) -> dict:
         raise StateError(f"no state file at {path}") from None
     except json.JSONDecodeError as exc:
         raise StateError(f"{path} isn't valid JSON: {exc}") from None
-    if not isinstance(state, dict):
-        raise StateError(f"{path} isn't a JSON object")
-    # A misspelled key would otherwise drop its section from the page unnoticed.
-    if unknown := sorted(set(state) - STATE_KEYS):
-        raise StateError(f"unknown keys: {', '.join(unknown)}")
-    if missing := [key for key in ("repo", "title", "base") if not state.get(key)]:
-        raise StateError(f"missing keys: {', '.join(missing)}")
+    check_shape(state, SHAPE, "state")
     if not re.fullmatch(r"[\w.-]+/[\w.-]+", state["repo"]):
-        raise StateError(f"repo isn't owner/name: {state['repo']}")
-    if state.get("ci") and not state["ci"].get("checked"):
-        raise StateError("ci has no `checked` time")
+        raise StateError(f"state.repo isn't owner/name: {state['repo']}")
+    if "ci" in state:
+        try:
+            datetime.fromisoformat(state["ci"]["checked"])
+        except ValueError:
+            raise StateError("state.ci.checked isn't an ISO 8601 time") from None
     return state
 
 
@@ -147,9 +197,13 @@ def when(moment: datetime) -> str:
     return moment.astimezone().strftime("%-d %b %Y, %H:%M %Z")
 
 
-def bullets(items: Iterable[object]) -> str:
-    rows = "".join(f"<li>{text(item)}</li>" for item in items)
+def ul(rows: str) -> str:
+    """A list of the given `<li>` rows, or nothing when there are none."""
     return f"<ul>{rows}</ul>" if rows else ""
+
+
+def bullets(items: Iterable[object]) -> str:
+    return ul("".join(f"<li>{text(item)}</li>" for item in items))
 
 
 def section(title: str, body: str) -> str:
@@ -184,7 +238,7 @@ def render_file(diff: FileDiff, note: dict, pr_url: str) -> str:
 def ci_summary(ci: dict) -> str:
     if not ci:
         return "Not checked yet"
-    tally = Counter(check["bucket"] for check in ci.get("required", []))
+    tally = Counter(check["bucket"] for check in ci["required"])
     found = ", ".join(f"{tally[bucket]} {label}" for bucket, label in BUCKETS.items()
                       if tally[bucket])
     return f"{found or 'No required checks'} at {when(datetime.fromisoformat(ci['checked']))}"
@@ -193,10 +247,10 @@ def ci_summary(ci: dict) -> str:
 def render_ci(ci: dict) -> str:
     if not ci:
         return ""
-    rows = "".join(f"<li>{text(check['name'])}: {BUCKETS.get(check['bucket'], check['bucket'])}</li>"
-                   for check in ci.get("required", []))
-    return (f"<p>Required checks: {ci_summary(ci)}.</p>"
-            + (f"<ul>{rows}</ul>" if rows else "") + bullets(ci.get("notes", [])))
+    rows = "".join(
+        f"<li>{text(check['name'])}: {text(BUCKETS.get(check['bucket'], check['bucket']))}</li>"
+        for check in ci["required"])
+    return f"<p>Required checks: {ci_summary(ci)}.</p>" + ul(rows) + bullets(ci.get("notes", []))
 
 
 def render_findings(state: dict) -> str:
@@ -204,7 +258,7 @@ def render_findings(state: dict) -> str:
         f"<li><b>{text(f['outcome'])}</b> ({text(f['reviewer'])}): {text(f['finding'])}"
         + (f"<p class=dim>{text(f['detail'])}</p>" if f.get("detail") else "") + "</li>"
         for f in state.get("findings", []))
-    return (f"<ul>{rows}</ul>" if rows else "") + bullets(state.get("review_notes", []))
+    return ul(rows) + bullets(state.get("review_notes", []))
 
 
 STYLE = """
@@ -295,19 +349,15 @@ def main() -> int:
         ensure_ignored(root)
         state_file = root / FOLDER / f"pr-{number}.json"
         state = load_state(state_file)
-        diffs = parse_numstat(git(root, "diff", "--numstat", "-z", "-M",
-                                  f"origin/{state['base']}...HEAD"))
         head = git(root, "rev-parse", "HEAD").strip()
+        start = diff_base(root, state["base"], head, state_file.with_suffix(".base"))
+        diffs = parse_numstat(git(root, "diff", "--numstat", "-z", "-M", start, head))
         page = render(number, state, diffs, head, datetime.now())
     except subprocess.CalledProcessError as exc:
         print(f"{' '.join(exc.cmd)} failed: {exc.stderr.strip()}", file=sys.stderr)
         return 1
     except StateError as exc:
         print(exc, file=sys.stderr)
-        return 1
-    except (AttributeError, KeyError, TypeError, ValueError) as exc:
-        print(f"{state_file} isn't in the shape this script's docstring gives: {exc!r}",
-              file=sys.stderr)
         return 1
     page_file = state_file.with_suffix(".html")
     page_file.write_text(page, encoding="utf-8", errors="replace")

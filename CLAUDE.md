@@ -1391,8 +1391,8 @@ two are derived from `marketplace.json` so the names have one home:
   across playbook runs.
 - `permissions.allow` rules listed in `roles/claude_code/files/permissions-allow.json`
   — each appended only when absent, never reordering or removing other rules.
-  They pre-approve calls `implement-work-item` makes (turning on Auto-fix,
-  publishing its review report), which auto mode can deny otherwise. A rule only
+  They pre-approve the tools the plugin README's `implement-work-item` entry names,
+  which auto mode can deny otherwise. A rule only
   pre-approves the call; Auto-fix stays off until a session makes it. A
   skill's `allowed-tools` doesn't fit: its grant ends with the invoking turn,
   and the skill often reaches those calls in a later one. The list is JSON so

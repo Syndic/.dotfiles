@@ -31,7 +31,7 @@ If session tools aren't available here (for example in the CLI), skip step 0.2 a
 step 1.6, and at step 3 do step 3.2, then stop, tell the user, and ask whether to
 run both reviewers, the correctness reviewer and the cleanup reviewer, as
 subagents instead (step 3.3). If `publish_files` isn't available, step 5 says what to
-do instead.
+do instead of publishing.
 
 ## 0. Check the plugin and skill, then start both reviewers
 
@@ -420,8 +420,10 @@ To notify, publish [the report](#the-report), send a one-line `PushNotification`
 then end your turn with a short message: a one- or two-line headline, the report's
 link, and anything that needs the user's decision. Leave the detail to the report.
 
-**Without `publish_files`** (for example in the CLI), send the `PushNotification`,
-then end your turn with the report's contents, listed below, as the message.
+**If you can't publish**, because `publish_files` isn't available (for example in the
+CLI) or the call is denied or fails, send the `PushNotification`, then end your turn
+with the report's contents, listed below, as the message. When it's a republish that
+fails, tell the user that the published report is out of date, and what changed since.
 
 ### The report
 
@@ -446,9 +448,8 @@ To publish or republish it:
 1. Write or update `.implement-work-item/pr-<number>.json` at the worktree's root.
    The docstring of `${CLAUDE_PLUGIN_ROOT}/scripts/render_report.py` gives its
    shape. Bring every part up to date with the PR head, each reviewer's latest
-   verdict included, and read CI again each time:
-   `gh pr checks <number> --required --json name,bucket` for `required`, and
-   `date -Iseconds` for `checked`.
+   verdict included, and read CI again each time, with the commands the docstring
+   gives.
 2. With the PR head checked out, render the page:
 
    ```

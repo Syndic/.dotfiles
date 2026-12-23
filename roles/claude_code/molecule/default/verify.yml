@@ -58,15 +58,16 @@
 
     - name: Each owned allow rule is appended once, after existing rules
       vars:
-        _artifact_rules:
-          - mcp__claude-artifacts__publish_files
-          - mcp__claude-artifacts__edit_version
-        _owned_rules: "{{ ['mcp__ccd_pr__set_monitor'] + _artifact_rules }}"
+        _owned_rules: >-
+          {{ lookup('ansible.builtin.file', playbook_dir ~ '/../../files/permissions-allow.json')
+             | from_json }}
+        # prepare.yml seeds the allowed home with these two.
+        _preseeded: ['mcp__ccd_pr__set_monitor', 'Read']
       ansible.builtin.assert:
         that:
           - _seeded.permissions.allow == ['Bash(git status)'] + _owned_rules
           - "_fresh.permissions == {'allow': _owned_rules}"
-          - _allowed.permissions.allow == ['mcp__ccd_pr__set_monitor', 'Read'] + _artifact_rules
+          - _allowed.permissions.allow == _preseeded + (_owned_rules | reject('in', _preseeded) | list)
 
     - name: The created file holds only the owned keys
       ansible.builtin.assert:
