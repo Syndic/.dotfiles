@@ -36,7 +36,7 @@ __pycache__/
 /.ansible/
 
 # ── Devcontainer host plumbing ────────────────────────────────────────────────────────────────────
-# Written on every `devcontainer up` by .devcontainer/initialize.sh. Host-local, never
+# Written on every `devcontainer up` by .devcontainer/initialize.py. Host-local, never
 # tracked; .git-plumbing/ itself is tracked via its README.
 /.devcontainer/.host-git-common
 /.devcontainer/.host-known-hosts

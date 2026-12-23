@@ -6,7 +6,6 @@ import re
 import shlex
 import shutil
 import subprocess
-import sys
 import sysconfig
 import textwrap
 import tomllib
@@ -14,6 +13,7 @@ from pathlib import Path, PurePosixPath
 
 import pytest
 import yaml
+from devcontainer_files import devcontainer_config, post_create_commands
 from repo_yaml import ci_job_runs, load_yaml, loops_over_group_sets, set_facts
 from tests_run import image_lines
 
@@ -364,45 +364,32 @@ def test_devcontainer_from_shared_base_image_with_tag_and_digest() -> None:
     assert re.match(pattern, from_lines[0]), f"needs the shared image with tag and digest: {from_lines[0]}"
 
 
-def _shell_statements(text: str) -> list[str]:
-    """Statements of a shell script with backslash continuations joined, comments,
-    blank lines and `set` options dropped."""
-    joined = re.sub(r"\\\n\s*", " ", text)
-    return [
-        line.strip()
-        for line in joined.splitlines()
-        if line.strip() and not line.strip().startswith(("#", "set "))
-    ]
-
-
 def test_devcontainer_hooks_run_the_base_image_plumbing_first_and_fail_loud() -> None:
-    """Both lifecycle hooks call the base image's dispatcher before any other command —
+    """Both container hooks run the base image's dispatcher before any other command:
     everything after it runs git against the worktree, which resolves only once the
-    dispatcher has bridged the common dir — and pass PLUMBING_REQUIRE_GIT_CHECKOUT=1 on
-    that same command: this repo's policy that a workspace with no git common dir is a
-    bootstrap failure. Plain `name="..."` assignments may precede it."""
-    dispatcher = "/usr/local/bin/devcontainer-plumbing "
-    # A bare word, or a whole quoted command substitution like `here="$(cd … && pwd)"`.
-    assignment = re.compile(r'^[A-Za-z_]\w*=(?:\S+|"\$\(.*\)")$')
-    for hook, verb in (("post-create.sh", "post-create"), ("post-start.sh", "post-start")):
-        statements = _shell_statements((REPO_ROOT / ".devcontainer" / hook).read_text())
-        first = next((st for st in statements if not assignment.match(st)), "")
-        prefix, found, args = first.partition(dispatcher)
+    dispatcher has bridged the common dir. PLUMBING_REQUIRE_GIT_CHECKOUT=1 reaches both
+    through containerEnv: this repo's policy that a workspace with no git common dir is a
+    bootstrap failure."""
+    dispatcher = "/usr/local/bin/devcontainer-plumbing"
+    config = devcontainer_config()
 
-        assert found and args == verb, f"{hook}: first command isn't `devcontainer-plumbing {verb}`: {first!r}"
-        assert re.search(r"(?:^|\s)PLUMBING_REQUIRE_GIT_CHECKOUT=1(?:\s|$)", prefix), (
-            f"{hook}: the dispatcher call doesn't set PLUMBING_REQUIRE_GIT_CHECKOUT=1"
-        )
+    assert config["postCreateCommand"] == ["uv", "run", "--no-project", ".devcontainer/post_create.py"]
+    assert post_create_commands()[0] == [dispatcher, "post-create"]
+    assert config["postStartCommand"] == [dispatcher, "post-start"]
+
+    env = config["containerEnv"]
+    assert env["PLUMBING_WORKSPACE"] == "${containerWorkspaceFolder}"
+    assert env["PLUMBING_DIR"] == "${containerWorkspaceFolder}/.devcontainer/.git-plumbing"
+    assert env["PLUMBING_REQUIRE_GIT_CHECKOUT"] == "1"
 
 
 def test_devcontainer_binds_ssh_files_with_the_intended_writability() -> None:
     """known_hosts is writable so a host accepted in-container writes through to the host;
     allowed_signers is read-only because nothing should write the trust set. Both bind from
-    the `.host-*` symlinks initialize.sh writes, so devcontainer.json names no host path."""
-    config = (REPO_ROOT / ".devcontainer" / "devcontainer.json").read_text()
-    mounts = re.findall(r'"(source=[^"]+)"', config)
+    the `.host-*` symlinks initialize.py writes, so devcontainer.json names no host path."""
     by_target = {
-        dict(part.split("=", 1) for part in m.split(",") if "=" in part)["target"]: m for m in mounts
+        dict(part.split("=", 1) for part in m.split(",") if "=" in part)["target"]: m
+        for m in devcontainer_config()["mounts"]
     }
 
     known_hosts = by_target["/home/vscode/.ssh/known_hosts"]
@@ -936,84 +923,12 @@ def test_ci_baseline_python_matches_the_devcontainer() -> None:
     """CI's baseline venv is built on the same frozen 3.9 patch as the
     devcontainer's ~/.venv-baseline. See CLAUDE.md "Python 3.9 pin"."""
     tests_yml = (REPO_ROOT / ".github" / "workflows" / "tests.yml").read_text()
-    post_create = (REPO_ROOT / ".devcontainer" / "post-create.sh").read_text()
-
     ci = re.findall(r"uv venv --no-project --python (\S+) \S*venv-baseline", tests_yml)
-    devcontainer = re.findall(r"^baseline_python='([^']*)'$", post_create, re.MULTILINE)
-
     assert len(ci) == 1, "expected one baseline `uv venv --python` in tests.yml"
-    assert len(devcontainer) == 1, "expected one `baseline_python='…'` assignment in post-create.sh"
-    assert re.fullmatch(r"3\.9\.\d+", devcontainer[0])
-    assert ci == devcontainer
-    assert re.search(r'uv venv --no-project --python "\$baseline_python" \S*venv-baseline', post_create), (
-        "post-create.sh's baseline venv isn't built from $baseline_python"
-    )
+    assert re.fullmatch(r"3\.9\.\d+", ci[0])
 
-
-def test_devcontainer_installs_every_venv_python_before_the_parallel_builds() -> None:
-    """post-create.sh fetches every venv's interpreter in one top-level, foreground
-    `uv python install --no-bin` before backgrounding the venv builds: each `uv venv
-    --python`, and the `uv sync` that builds the project venv on .python-version's.
-    See CLAUDE.md "Python 3.9 pin"."""
-    text = (REPO_ROOT / ".devcontainer" / "post-create.sh").read_text()
-    statements = _shell_statements(text)
-    assignments = {
-        name: value for name, _, value in re.findall(r"""^([A-Za-z_]\w*)=(['"])(.*)\2$""", text, re.MULTILINE)
-    }
-
-    def resolve(arg: str) -> str:
-        name = re.fullmatch(r"\$\{?(\w+)\}?", arg)
-        if not name:
-            return arg
-        assert name.group(1) in assignments, f"post-create.sh: ${name.group(1)} isn't a plain quoted assignment"
-        value = assignments[name.group(1)]
-        # A version read from a repo file, e.g. "$(cat "$repo_root/.python-version")".
-        if read := re.fullmatch(r'\$\(cat "\$repo_root/([^"]+)"\)', value):
-            return (REPO_ROOT / read.group(1)).read_text().strip()
-        return value
-
-    def venv_python(st: str) -> str:
-        argv = shlex.split(st)
-        for i, arg in enumerate(argv):
-            if arg in ("--python", "-p") and i + 1 < len(argv):
-                return argv[i + 1]
-            if arg.startswith("--python="):
-                return arg.partition("=")[2]
-        raise AssertionError(f"post-create.sh: can't find the interpreter in {st!r}")
-
-    builders: set[str] = set()
-    venv_pythons = set()
-    installs = []
-    current = None
-    for i, st in enumerate(statements):
-        if opened := re.fullmatch(r"(\w+)\(\)\s*\{", st):
-            current = opened.group(1)
-        elif st == "}":
-            current = None
-        elif st.startswith("uv venv "):
-            venv_pythons.add(resolve(venv_python(st)))
-            if current:
-                builders.add(current)
-        elif st.startswith("uv sync "):
-            venv_pythons.add(_tooling_python())
-            if current:
-                builders.add(current)
-        elif st.startswith("uv python install "):
-            installs.append((i, current, st))
-    assert len(venv_pythons) == 2, f"expected the baseline and project venvs' interpreters, got {venv_pythons}"
-
-    assert len(installs) == 1, f"expected one `uv python install` in post-create.sh, found {len(installs)}"
-    index, function, install = installs[0]
-    assert function is None, f"`uv python install` is inside {function}(), not run before the builds"
-    assert not install.endswith("&"), "`uv python install` is backgrounded, so the builds can race it"
-    install_args = shlex.split(install)[3:]
-    installed = {resolve(arg) for arg in install_args if not arg.startswith("-")}
-    assert venv_pythons <= installed, f"`uv python install` misses {sorted(venv_pythons - installed)}"
-    assert "--no-bin" in install_args, "`uv python install` would put python3.X ahead of the venvs on PATH"
-
-    backgrounded = [i for i, st in enumerate(statements) if st.endswith("&") and st[:-1].strip() in builders]
-    assert backgrounded, "post-create.sh no longer backgrounds a venv build"
-    assert index < backgrounded[0], "`uv python install` runs after a venv build has started"
+    venvs = [argv for argv in post_create_commands() if argv[:2] == ["uv", "venv"]]
+    assert venvs == [["uv", "venv", "--no-project", "--python", ci[0], str(Path.home() / ".venv-baseline")]]
 
 
 def test_ci_uv_matches_the_devcontainer_and_renovate_tracks_it() -> None:
@@ -1083,9 +998,6 @@ def test_python_version_is_the_one_tooling_python_pin() -> None:
 
     requires = _pyproject()["project"]["requires-python"]
     assert requires == f"=={version}.*", f"requires-python {requires!r} != =={version}.* (.python-version)"
-
-    post_create = (REPO_ROOT / ".devcontainer" / "post-create.sh").read_text()
-    assert 'tooling_python="$(cat "$repo_root/.python-version")"' in post_create
 
     # No other tracked file carries a Renovate-managed Python pin or installs its own Python.
     tracked = _tracked_files()
@@ -1210,10 +1122,7 @@ def test_renovate_group_model_refuses_unmodeled_matchers() -> None:
 def test_devcontainer_points_uv_and_path_at_the_same_tooling_venv() -> None:
     """uv's project venv (containerEnv), the PATH entry (remoteEnv) and VS Code's
     interpreter are one venv. See CLAUDE.md "Python 3.9 pin"."""
-    sys.path.insert(0, str(REPO_ROOT / ".devcontainer"))
-    from regenerate_devcontainer_lock import _strip_jsonc
-
-    config = json.loads(_strip_jsonc((REPO_ROOT / ".devcontainer" / "devcontainer.json").read_text()))
+    config = devcontainer_config()
     venv = config["containerEnv"]["UV_PROJECT_ENVIRONMENT"]
     assert config["remoteEnv"]["PATH"].startswith(f"{venv}/bin:")
     settings = config["customizations"]["vscode"]["settings"]

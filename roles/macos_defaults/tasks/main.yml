@@ -115,7 +115,7 @@
 # the playbook get partway through a Darwin run before the include fails.
 # Trade-off: the collection has to be installed locally before any syntax
 # check works — `phase2.install_galaxy_requirements()` handles that for the
-# normal install path, and `.devcontainer/post-create.sh` does it for the
+# normal install path, and `.devcontainer/post_create.py` does it for the
 # dev container so local checks Just Work after a rebuild.
 - name: Configure the Dock via geerlingguy.mac.dock
   ansible.builtin.import_role:

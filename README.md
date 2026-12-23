@@ -162,7 +162,7 @@ overlay rooted somewhere other than the default path.
 ## Tests
 
 Run them from the devcontainer — see [Dev environment](#dev-environment)
-below. `.devcontainer/post-create.sh` installs bats, pytest, pre-commit,
+below. `.devcontainer/post_create.py` installs bats, pytest, pre-commit,
 molecule, yamllint, and ansible-lint, so no host-side setup is needed.
 
 ```bash
@@ -172,7 +172,7 @@ molecule, yamllint, and ansible-lint, so no host-side setup is needed.
 ./tests/run bash                    # bats only
 ./tests/run pre-commit              # every pre-commit hook, failing as CI does
 ./tests/run molecule                # molecule per-role scenarios (needs docker)
-pre-commit run --all-files          # run hooks manually (installed by post-create.sh)
+pre-commit run --all-files          # run hooks manually (installed by post_create.py)
 ```
 
 The pre-commit hooks come in two kinds. Fixers (trailing whitespace, final

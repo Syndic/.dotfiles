@@ -2,7 +2,7 @@
 # Ansible Galaxy collections needed only to *test* this repo — never by the
 # playbook itself, so phase2.py deliberately doesn't install this file.
 #
-# Consumed by .devcontainer/post-create.sh and the molecule job in
+# Consumed by .devcontainer/post_create.py and the molecule job in
 # .github/workflows/tests.yml, both of which install requirements.yml too.
 # See CLAUDE.md "Galaxy collections come from requirements files, not a bundle".
 #

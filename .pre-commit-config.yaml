@@ -77,7 +77,7 @@ repos:
         args: [--strict]
 
       # ansible-lint config in .ansible-lint; collections picked up from
-      # ~/.ansible/collections (post-create.sh / phase2.py installs them).
+      # ~/.ansible/collections (post_create.py / phase2.py installs them).
       # `files:` gates on Ansible inputs; `pass_filenames: false` keeps the
       # actual run whole-repo so cross-file findings still surface.
       - id: ansible-lint

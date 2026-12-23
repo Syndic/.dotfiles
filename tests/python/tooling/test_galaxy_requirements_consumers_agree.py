@@ -7,7 +7,7 @@ in a different file and language:
 
   1. The requirements files themselves (`requirements*.yml` at the repo
      root) — ground truth for what gets installed.
-  2. `.devcontainer/post-create.sh` — installs both, runtime + dev.
+  2. `.devcontainer/post_create.py` — installs both, runtime + dev.
   3. `.github/workflows/tests.yml` — the molecule job installs both.
 
 Plus the scoping asymmetry: `phase2.py` installs the runtime file only,
@@ -27,12 +27,13 @@ from pathlib import Path
 
 import pytest
 import yaml
+from devcontainer_files import post_create_commands
 from repo_yaml import ci_job_runs
 
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 
-POST_CREATE = REPO_ROOT / ".devcontainer" / "post-create.sh"
+POST_CREATE = REPO_ROOT / ".devcontainer" / "post_create.py"
 TESTS_YML = REPO_ROOT / ".github" / "workflows" / "tests.yml"
 PHASE2 = REPO_ROOT / "phase2.py"
 PYPROJECT = REPO_ROOT / "pyproject.toml"
@@ -50,19 +51,26 @@ def _requirements_files() -> set:
     return {p.name for p in REPO_ROOT.glob("requirements*.yml")}
 
 
+def _commands_text(path: Path) -> str:
+    """The file's text; for post_create.py, the commands it runs, one per line."""
+    if path == POST_CREATE:
+        return "\n".join(shlex.join(argv) for argv in post_create_commands())
+    return path.read_text()
+
+
 def _installed_by(path: Path) -> set:
     """Requirements filenames the file passes to `ansible-galaxy ... -r`."""
     return set(
         re.findall(
             r"collection[\"']?,?\s+[\"']?install.*?(requirements[-\w]*\.yml)",
-            path.read_text(),
+            _commands_text(path),
         )
     )
 
 
 def _command_lines(path: Path, command: str) -> list:
     """Lines running `command`, minus comments, with backslash continuations folded."""
-    text = re.sub(r"\\\n\s*", " ", path.read_text())
+    text = re.sub(r"\\\n\s*", " ", _commands_text(path))
     return [
         line
         for line in text.splitlines()
@@ -236,7 +244,7 @@ def test_ci_tooling_run_installs_what_the_local_tooling_venv_has() -> None:
     # job must see the same packages, or a test passes locally and fails in CI.
     venv = _uv_sync_lines(POST_CREATE)
     ci = [line for line in ci_job_runs("python-tooling") if "uv sync" in line]
-    assert len(venv) == 1, "expected one `uv sync` in post-create.sh"
+    assert len(venv) == 1, "expected one `uv sync` in post_create.py"
     assert len(ci) == 1, "expected one `uv sync` in tests.yml's python-tooling job"
     # Both take the default groups, which must be all of them.
     assert _group_flags(ci[0]) == _group_flags(venv[0]) == []
@@ -246,7 +254,7 @@ def test_ci_tooling_run_installs_what_the_local_tooling_venv_has() -> None:
 def test_post_create_installs_every_requirements_file() -> None:
     missing = _requirements_files() - _installed_by(POST_CREATE)
     assert not missing, (
-        f".devcontainer/post-create.sh does not ansible-galaxy install: "
+        f".devcontainer/post_create.py does not ansible-galaxy install: "
         f"{sorted(missing)}"
     )
 

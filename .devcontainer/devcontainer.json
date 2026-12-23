@@ -10,7 +10,7 @@
       "configureZshAsDefaultShell": false,
       "upgradePackages": false
     },
-    // No `python` feature: post-create.sh uses uv (see CLAUDE.md "Python 3.9 pin").
+    // No `python` feature: post_create.py uses uv (see CLAUDE.md "Python 3.9 pin").
     "ghcr.io/devcontainers/features/git:1.3.8": {},
     // Self-contained dockerd for molecule scenarios — docker-outside-of-docker
     // triggers an apt-module deserialization failure on the geerlingguy debian
@@ -22,14 +22,14 @@
   },
   // Presents host state in the shape the base image's plumbing consumes — see
   // CLAUDE.md "Devcontainer host plumbing".
-  "initializeCommand": ".devcontainer/initialize.sh",
+  "initializeCommand": ["python3", ".devcontainer/initialize.py"],
   "mounts": [
     // Docker follows the symlink host-side, so this static source resolves
     // to wherever the real git common dir lives without env vars.
     "source=${localWorkspaceFolder}/.devcontainer/.host-git-common,target=/host-git-common,type=bind",
     // Forward host ssh-agent for signed commits.
     "source=/run/host-services/ssh-auth.sock,target=/run/host-services/ssh-auth.sock,type=bind",
-    // Same symlink-source trick: initialize.sh points these at the host's real files.
+    // Same symlink-source trick: initialize.py points these at the host's real files.
     // known_hosts is writable so a host accepted in-container lands on the host. Appends
     // only: a temp+rename rewrite (`ssh-keygen -R`) fails EBUSY on a single-file bind.
     "source=${localWorkspaceFolder}/.devcontainer/.host-known-hosts,target=/home/vscode/.ssh/known_hosts,type=bind",
@@ -40,15 +40,21 @@
   "workspaceFolder": "${localWorkspaceFolder}",
   "workspaceMount": "source=${localWorkspaceFolder},target=${localWorkspaceFolder},type=bind",
   "remoteUser": "vscode",
-  "postCreateCommand": ".devcontainer/post-create.sh",
-  "postStartCommand": ".devcontainer/post-start.sh",
+  // uv supplies the Python: the image has none until this hook builds the venvs.
+  "postCreateCommand": ["uv", "run", "--no-project", ".devcontainer/post_create.py"],
+  // Re-applies host facts on every container start, plus the base image's signing bridge.
+  "postStartCommand": ["/usr/local/bin/devcontainer-plumbing", "post-start"],
   "containerEnv": {
+    // Inputs of devcontainer-plumbing, which both container hooks run.
+    "PLUMBING_WORKSPACE": "${containerWorkspaceFolder}",
+    "PLUMBING_DIR": "${containerWorkspaceFolder}/.devcontainer/.git-plumbing",
+    "PLUMBING_REQUIRE_GIT_CHECKOUT": "1",
     "SSH_AUTH_SOCK": "/run/host-services/ssh-auth.sock",
-    // Every uv project command in the container (post-create.sh's `uv sync` included)
+    // Every uv project command in the container (post_create.py's `uv sync` included)
     // targets the tooling venv, never a .venv in the workspace.
     "UV_PROJECT_ENVIRONMENT": "/home/vscode/.venv-tooling"
   },
-  // The tooling venv post-create.sh builds is the default Python; the baseline venv is
+  // The tooling venv post_create.py builds is the default Python; the baseline venv is
   // called by path. Keep in sync with that file.
   "remoteEnv": {
     "PATH": "/home/vscode/.venv-tooling/bin:${containerEnv:PATH}"
