@@ -300,11 +300,10 @@ code{font:.9em ui-monospace,Menlo,monospace}
 dl{display:grid;grid-template-columns:max-content 1fr;gap:4px 16px;margin:0}
 dt,.dim,.folder{color:var(--dim)}dd{margin:0}
 .final{background:var(--mark);padding:8px 12px}
-.sort{display:flex;align-items:center;gap:8px;margin:4px 0}
 select{font:inherit;color:inherit;background:var(--bg);border:1px solid var(--dim);
-border-radius:6px;min-height:44px;padding:0 8px}
-.progress{position:sticky;top:0;z-index:1;display:flex;flex-wrap:wrap;gap:2px 16px;
-justify-content:space-between;background:var(--bg);padding:8px 0;
+border-radius:6px;min-height:36px;padding:0 8px}
+.progress{position:sticky;top:0;z-index:1;display:flex;flex-wrap:wrap;gap:4px 16px;
+align-items:center;justify-content:space-between;background:var(--bg);padding:8px 0;
 border-bottom:1px solid var(--line);font-variant-numeric:tabular-nums}
 progress{flex:1 0 100%;height:8px;accent-color:var(--add)}
 article{position:relative;border-bottom:1px solid var(--line)}
@@ -381,7 +380,13 @@ if (articles.length) {
   const sort = () => articles[0].parentNode.append(...articles.toSorted(compare[order.value]));
   const saved = load('sort');
   order.value = saved in compare ? saved : 'suggested';
-  order.addEventListener('change', () => { sort(); save('sort', order.value); });
+  order.addEventListener('change', () => {
+    const stuck = document.querySelector('.progress').getBoundingClientRect().top <= 0;
+    sort();
+    // Partway down the list, go back to where the new order starts.
+    if (stuck) articles[0].parentNode.scrollIntoView();
+    save('sort', order.value);
+  });
   sort();
   show();
 }
@@ -413,9 +418,9 @@ def render(number: int, state: dict, diffs: list[FileDiff], head: str, now: date
     files = "".join(render_file(diff, position, notes.get(diff.path, {}), pr_url)
                     for position, diff in placed)
     if diffs:
-        files = (f"{SORT}<div class=progress><span><span id=count>0</span> of {len(diffs)} "
+        files = (f"<div class=progress><span><span id=count>0</span> of {len(diffs)} "
                  f"files viewed</span><span><b class=add>+<span id=added>{added}</span></b> "
-                 f"<b class=del>−<span id=deleted>{deleted}</span></b> lines left</span>"
+                 f"<b class=del>−<span id=deleted>{deleted}</span></b> lines left</span>{SORT}"
                  # Only binary files and pure renames leave no lines to count.
                  f'<progress max="{added + deleted or len(diffs)}" value="0" '
                  f'aria-label="Review progress"></progress></div>{files}')

@@ -156,6 +156,11 @@ def test_every_sort_option_has_a_comparison_in_the_script() -> None:
     options = re.findall(r"<option value=(\w+)>", page(diffs=[rr.FileDiff("a.py", 1, 0)]))
     assert options == re.findall(r"^  (\w+): \(.*\) => ", rr.SCRIPT, re.MULTILINE)
     assert options[0] == "suggested"
+
+
+def test_the_sort_menu_is_in_the_header_that_stays_in_sight() -> None:
+    html = page(diffs=[rr.FileDiff("a.py", 1, 0)])
+    assert "<select>" in html.split("<div class=progress>")[1].split("</div>")[0]
     assert "<select>" not in page(diffs=[])
 
 

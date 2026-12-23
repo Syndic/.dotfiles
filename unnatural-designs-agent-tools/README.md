@@ -180,12 +180,12 @@ A **review report** is a private claude.ai artifact about one PR, titled
 `<repo>#<number> — What changed`. It is an artifact so that it can be read in the Claude app
 beside GitHub's diff, on a phone too. It holds what changed in each file and why, with a link
 to that file in the PR's diff, then the review outcome, CI, and what wasn't verified. Each
-file folds and can be marked viewed. Above the files are a count of the files viewed, the lines
-left to review, and a progress bar that goes by lines, so a large file moves it more than a
-small one. The files can be sorted in the implementer's suggested order, in GitHub's, or by
-lines changed, smallest or largest first. The marks and the chosen order stay in the browser
-they were made in, so a republish keeps them, but a file that changes afterwards becomes
-unviewed again.
+file folds and can be marked viewed. A header that stays in sight while scrolling the files
+has a count of the files viewed, the lines left to review, a progress bar that goes by lines
+(so a large file moves it more than a small one), and a menu that sorts the files in the
+implementer's suggested order, in GitHub's, or by lines changed, smallest or largest first.
+The marks and the chosen order stay in the browser they were made in, so a republish keeps
+them, but a file that changes afterwards becomes unviewed again.
 
 - **Published** by `implement-work-item` when both reviewers agree. The chat message then
   carries only a headline, the link and anything the user has to decide. If it can't
