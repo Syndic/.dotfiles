@@ -31,7 +31,8 @@ This repo ships a Debian devcontainer (`.devcontainer/`) that's the
 intended environment for any work that needs dev tools beyond the
 bootstrap path. `bats` is apt-installed in the Dockerfile; `post_create.py`
 builds uv venvs holding ansible, ansible-lint, yamllint, pytest, pre-commit,
-and molecule — so contributing requires nothing on the host.
+and molecule — so contributing needs no dev tools on the host, only what README
+"Dev environment" lists for starting the container.
 
 Run dev tooling from inside the devcontainer, not the host. If a tool
 you need isn't there yet, add it to a `pyproject.toml` dependency group (or
@@ -79,15 +80,14 @@ there rather than a copy here. What is local to this repo:
   inputs are `PLUMBING_*` values in `devcontainer.json`'s `containerEnv`, so both
   get the same ones. **`PLUMBING_REQUIRE_GIT_CHECKOUT=1`** makes a workspace with no
   git common dir a bootstrap failure here, so `initialize.py` and the container side
-  both fail loud on it. `postCreateCommand` runs `post_create.py`, under a Python that
-  `uv run --no-project` fetches, because the image has none. `postStartCommand` is
-  only the plumbing call; the signing bridge runs from the image at the `post-start`
-  verb.
+  both fail loud on it. `postCreateCommand` runs `post_create.py`. `postStartCommand`
+  is only the plumbing call; the signing bridge runs from the image at the
+  `post-start` verb.
   `test_devcontainer_hooks_run_the_base_image_plumbing_first_and_fail_loud`
   guards both hooks.
 - **`.devcontainer/initialize.py` is the host stub**, per-consumer by design
   (shared code shouldn't run on a developer's host). It runs on the host's `python3`,
-  which is expected to be current, so it's standard-library only but not held to 3.9.
+  which must be 3.10 or newer, so it's standard-library only but not held to 3.9.
   It writes `.git-plumbing/` and the `.host-*` symlinks `devcontainer.json` binds:
   the git common dir, `known_hosts` (writable, found via `ssh -G`), and the
   file `gpg.ssh.allowedSignersFile` names (read-only).

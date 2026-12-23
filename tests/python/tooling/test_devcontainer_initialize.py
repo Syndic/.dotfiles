@@ -90,6 +90,7 @@ def test_presents_the_files_the_host_configures(host, tmp_path: Path) -> None:
     workspace, home, answers = host
     _git_init(workspace)
     (home / ".gitconfig").write_text("[user]\n")
+    (home / ".gitconfig").chmod(0o600)
     ssh_dir = tmp_path / "ssh"
     ssh_dir.mkdir(mode=0o755)
     known_hosts, signers = ssh_dir / "hosts", ssh_dir / "signers"
@@ -101,7 +102,9 @@ def test_presents_the_files_the_host_configures(host, tmp_path: Path) -> None:
     initialize.present_host_state(workspace)
 
     devcontainer = workspace / ".devcontainer"
-    assert (devcontainer / ".git-plumbing/host-gitconfig").read_text() == "[user]\n"
+    snapshot = devcontainer / ".git-plumbing/host-gitconfig"
+    assert snapshot.read_text() == "[user]\n"
+    assert snapshot.stat().st_mode & 0o777 == 0o600, "a private gitconfig stays private"
     assert (devcontainer / ".host-known-hosts").readlink() == known_hosts
     assert known_hosts.read_text() == "github.com key\n"
     assert ssh_dir.stat().st_mode & 0o777 == 0o755, "an existing directory keeps its mode"

@@ -1,13 +1,6 @@
 """postCreateCommand: provisions the container's venvs, Galaxy collections and git hooks.
 
-devcontainer.json runs it with `uv run --no-project`, since the image has no Python of its
-own; uv takes the version from .python-version.
-
-One venv per interpreter; full rationale in CLAUDE.md "Python 3.9 pin":
-  ~/.venv-baseline  frozen 3.9.6, pytest (baseline run); not on PATH, called by path
-  ~/.venv-tooling   the uv project (pyproject.toml + uv.lock), every group; the default
-                    python3 on PATH
-PATH and UV_PROJECT_ENVIRONMENT live in devcontainer.json; keep both in step.
+See CLAUDE.md "Python 3.9 pin" for the two venvs.
 """
 
 import os
@@ -18,6 +11,7 @@ from pathlib import Path
 
 WORKSPACE = Path(__file__).resolve().parent.parent
 BASELINE_VENV = Path.home() / ".venv-baseline"
+# devcontainer.json's PATH and UV_PROJECT_ENVIRONMENT name this path too; keep them in step.
 TOOLING_VENV = Path.home() / ".venv-tooling"
 
 # The frozen CLT patch: no renovate annotation, so nothing ever bumps it.

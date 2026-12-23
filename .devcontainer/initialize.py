@@ -2,8 +2,8 @@
 
 Presents host state in the shape the base image's plumbing consumes: reads into
 .git-plumbing/, host-discovered paths as `.host-*` symlinks devcontainer.json binds.
-Standard library only, since it runs on the host's own Python. See CLAUDE.md
-"Devcontainer host plumbing".
+Standard library only, since it runs on the host's own Python (3.10 or newer). See
+CLAUDE.md "Devcontainer host plumbing".
 """
 
 import os
@@ -91,7 +91,7 @@ def present_host_state(workspace: Path) -> None:
     gitconfig = Path.home() / ".gitconfig"
     snapshot = plumbing / "host-gitconfig"
     if os.access(gitconfig, os.R_OK):
-        shutil.copyfile(gitconfig, snapshot)
+        shutil.copy(gitconfig, snapshot)  # keeps the mode: the file can hold a token
     else:
         snapshot.write_text("")
 
@@ -114,7 +114,7 @@ def ensure_agent_socket() -> None:
     """Placeholder for the ssh-agent socket bind where Docker Desktop doesn't intercept its
     path (CI runners, plain Docker on Linux). Without one the bind fails before the container
     starts; agent forwarding doesn't work there either way."""
-    if "Docker Desktop" in _query("docker", "info") or AGENT_SOCKET.exists():
+    if AGENT_SOCKET.exists() or "Docker Desktop" in _query("docker", "info"):
         return
     subprocess.run(["sudo", "mkdir", "-p", str(AGENT_SOCKET.parent)], check=True)
     subprocess.run(["sudo", "touch", str(AGENT_SOCKET)], check=True)

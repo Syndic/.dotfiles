@@ -109,15 +109,19 @@ def _strip_jsonc(text: str) -> str:
     return "".join(out)
 
 
+def load_jsonc(text: str) -> dict:
+    """Parse a devcontainer.json's text, tolerating comments and trailing commas."""
+    return json.loads(re.sub(r",(\s*[}\]])", r"\1", _strip_jsonc(text)))
+
+
 def config_feature_refs(text: str) -> set:
     """Return the set of feature reference strings from a devcontainer.json.
 
-    Tolerates JSONC (comments + trailing commas); an absent or empty `features`
-    block yields an empty set. Only the reference keys matter — feature options
-    aren't recorded in the lock, so they're irrelevant to the consistency check.
+    An absent or empty `features` block yields an empty set. Only the reference keys
+    matter — feature options aren't recorded in the lock, so they're irrelevant to the
+    consistency check.
     """
-    stripped = re.sub(r",(\s*[}\]])", r"\1", _strip_jsonc(text))  # drop trailing commas
-    return set(json.loads(stripped).get("features", {}).keys())
+    return set(load_jsonc(text).get("features", {}).keys())
 
 
 def diff_refs(config_refs: set, lock_refs: set) -> tuple[list[str], list[str]]:
