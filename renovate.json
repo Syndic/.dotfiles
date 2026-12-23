@@ -69,6 +69,13 @@
       "matchUpdateTypes": ["minor"],
       "groupName": "pre-1.0 minor updates",
       "groupSlug": "pre-1-0-minor"
+    },
+    {
+      "description": "Carve ansible-core minors out of the batch: ansible-core's 2.X.0 is its major release (no backwards-compat guarantee, porting guide per release), but Renovate classes it minor. Must follow the catch-all. See CLAUDE.md's 'Dependency updates' section.",
+      "matchPackageNames": ["ansible-core"],
+      "matchUpdateTypes": ["minor"],
+      "groupName": "ansible-core release",
+      "groupSlug": "ansible-core-minor"
     }
   ],
   "customManagers": [

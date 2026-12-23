@@ -1185,9 +1185,9 @@ Two things about the rule are load-bearing:
   groups into the batch — and is overridden by every rule after it. A
   grouping rule that can match minor or patch and sits after the catch-all
   is a **carve-out**: it deliberately pulls those updates back out of the
-  batch (today, Python minors and pre-1.0 minors — below). Every carve-out
-  must come after the catch-all; one placed ahead of it is silently inert.
-  Rules that set no
+  batch (today, Python minors, pre-1.0 minors and ansible-core minors —
+  below). Every carve-out must come after the catch-all; one placed ahead of
+  it is silently inert. Rules that set no
   `groupName` (`enabled`, `allowedVersions`, …) can go anywhere.
   `test_renovate_carve_outs_follow_the_catch_all` selects rules by
   shape (sets a `groupName`, can match `minor` or `patch` — no
@@ -1228,6 +1228,14 @@ the minor *is* the breaking bump — uv ships its breaking changes as 0.x minors
 routine. The rule keys on `matchCurrentVersion: /^v?0\./`, so it covers every
 0.x dependency (uv, `devcontainers/ci`) and lets go on its own once one
 reaches 1.0. Patches stay in the batch.
+
+**ansible-core minors are carved out** into an `ansible-core-minor` PR.
+ansible-core doesn't follow semver: `2.X.0` is its major release, with
+[no backwards-compatibility guarantee](https://docs.ansible.com/ansible/latest/reference_appendices/release_and_maintenance.html)
+and a porting guide, but Renovate classes it `minor`. The rule matches the
+package by name, since no version pattern gives it away. Patches stay in the
+batch. So do `ansible-lint` and `molecule`: if a release of either needs a newer
+ansible-core than the pin, the batch fails until the ansible-core PR merges.
 
 **`ignorePaths` is `config:recommended`'s**, which skips everything under
 `tests/`. `test_renovate_file_patterns_reach_files_ignore_paths_keep` fails if a
