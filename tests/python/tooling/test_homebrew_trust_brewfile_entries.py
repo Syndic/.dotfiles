@@ -2,19 +2,13 @@
 
 See CLAUDE.md "Third-party Brewfile entries are trusted by the role".
 """
-import importlib.util
-import json
 from pathlib import Path
 from typing import Dict, List, Optional
 
+import homebrew_modules
 import pytest
-from ansible.module_utils.basic import AnsibleModule
-from ansible.module_utils.testing import patch_module_args
 
-MODULE = Path(__file__).resolve().parents[3] / "roles/homebrew/library/trust_brewfile_entries.py"
-_spec = importlib.util.spec_from_file_location("trust_brewfile_entries", MODULE)
-trust = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(trust)
+trust = homebrew_modules.load_module("trust_brewfile_entries")
 
 
 class BrewFailed(Exception):
@@ -141,20 +135,13 @@ def test_each_tap_is_looked_up_once_per_run(tmp_path):
 
 
 def run_main(monkeypatch, capsys, tmp_path, text: str, brew: FakeBrew):
-    """Run the module's real main() with `brew` behind AnsibleModule.run_command."""
-    def run_command(self, args, **kwargs):
-        assert args[0] == "brew"
+    def run_brew(args):
         try:
-            return 0, brew(args[1:]), ""
+            return 0, brew(args), ""
         except BrewFailed:
             return 1, "", "boom"
 
-    brewfile = tmp_path / "Brewfile"
-    brewfile.write_text(text)
-    monkeypatch.setattr(AnsibleModule, "run_command", run_command)
-    with patch_module_args({"brewfile": str(brewfile)}), pytest.raises(SystemExit) as exited:
-        trust.main()
-    return exited.value.code, json.loads(capsys.readouterr().out)
+    return homebrew_modules.run_main(trust, text, run_brew, monkeypatch, capsys, tmp_path)
 
 
 def test_main_fails_naming_the_brew_command_that_failed(monkeypatch, capsys, tmp_path):

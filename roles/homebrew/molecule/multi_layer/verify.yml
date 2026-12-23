@@ -82,3 +82,54 @@
         fail_msg: >-
           molecule-fixture cask not runnable
           (rc={{ homebrew_fixture_run.rc }}, stderr={{ homebrew_fixture_run.stderr }})
+
+- name: Verify — homebrew role uninstall (multi-layer)
+  hosts: all
+  gather_facts: false
+  environment:
+    HOMEBREW_NO_AUTO_UPDATE: "1"
+  tasks:
+    - name: Uninstall every layer
+      ansible.builtin.include_role:
+        name: homebrew
+        tasks_from: uninstall
+
+    - name: Each layer must report what it removed
+      ansible.builtin.assert:
+        that:
+          - homebrew_uninstall_result.results | map(attribute='changed') | unique == [true]
+          - removed | sort == expected
+        fail_msg: "unexpected removals: {{ homebrew_uninstall_result.results }}"
+      vars:
+        removed: "{{ homebrew_uninstall_result.results | map(attribute='removed') | flatten | map(attribute='name') }}"
+        # The -dep formula goes because nothing needs it once its dependent is gone.
+        expected:
+          - entr
+          - jo
+          - molecule-fixture
+          - molecule-fixture-dep
+          - molecule-fixture-formula
+          - pwgen
+          - tree
+
+    - name: List what is still installed
+      ansible.builtin.command:
+        cmd: brew list -1
+      register: homebrew_multi_left
+      changed_when: false
+
+    # The image's own formula, which no fixture Brewfile lists.
+    - name: Only the packages no Brewfile lists may be left
+      ansible.builtin.assert:
+        that: homebrew_multi_left.stdout_lines == ['hello']
+        fail_msg: "still installed: {{ homebrew_multi_left.stdout_lines }}"
+
+    - name: Uninstall every layer again
+      ansible.builtin.include_role:
+        name: homebrew
+        tasks_from: uninstall
+
+    - name: A second run must find nothing to remove
+      ansible.builtin.assert:
+        that: homebrew_uninstall_result.results | map(attribute='changed') | unique == [false]
+        fail_msg: "second uninstall reported a change: {{ homebrew_uninstall_result.results }}"

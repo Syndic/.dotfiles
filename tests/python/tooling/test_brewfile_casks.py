@@ -5,22 +5,21 @@ a macOS host's Brewfile. Every other layer reaches Linux hosts too, so each
 cask there is checked against Homebrew's cask API.
 """
 import json
-import re
 import urllib.request
 from pathlib import Path
 from typing import Dict, List, Set, Tuple
 
 import pytest
 import yaml
+from homebrew_modules import brewfile
 
 REPO = Path(__file__).resolve().parents[3]
 BREWFILES = REPO / "brewfiles"
-CASK_LINE = re.compile(r'^\s*cask\s+"(?P<name>[^"]+)"', re.MULTILINE)
 LINUX_BUILDS = ("x86_64_linux", "arm64_linux")
 
 
 def casks(text: str) -> List[str]:
-    return CASK_LINE.findall(text)
+    return [e.name for e in brewfile.parse_brewfile(text) if e.kind == "cask"]
 
 
 def group_hosts(inventory: str, group: str) -> Set[str]:

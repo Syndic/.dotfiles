@@ -43,8 +43,6 @@ PERMANENT_SHELL = {
 }
 # Shell that predates the rule; the value is the #157 sub-issue that ports it.
 PENDING_PORTS = {
-    "roles/homebrew/tasks/uninstall.yml: `ansible.builtin.shell` task "
-    "'Uninstall packages listed in each existing Brewfile layer'": "#174",
     ".devcontainer/initialize.sh: shell script": "#175",
     ".devcontainer/post-create.sh: shell script": "#175",
     ".devcontainer/post-start.sh: shell script": "#175",

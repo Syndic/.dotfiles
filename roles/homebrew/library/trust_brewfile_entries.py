@@ -12,6 +12,7 @@ from collections import deque
 from typing import Callable, Deque, Dict, List, Optional, Set, Tuple
 
 from ansible.module_utils.basic import AnsibleModule
+from ansible.module_utils.brewfile import brew_runner, parse_brewfile
 
 DOCUMENTATION = r"""
 module: trust_brewfile_entries
@@ -34,8 +35,6 @@ trusted:
   elements: dict
 """
 
-TAP_LINE = re.compile(r'^\s*tap\s+"(?P<tap>[^"]+)"(?:\s*,\s*"(?P<remote>[^"]+)")?')
-ENTRY_LINE = re.compile(r'^\s*(?P<kind>brew|cask)\s+"(?P<name>[^"/]+/[^"/]+/[^"]+)"')
 QUALIFIED = re.compile(r"^[^/\s]+/[^/\s]+/[^/\s]+$")
 # A cask's dependencies can be formulae or casks; `brew` resolves which.
 ANY = "any"
@@ -49,6 +48,11 @@ def tap_of(name: str) -> str:
 
 def is_official(name: str) -> bool:
     return name.lower().startswith("homebrew/")
+
+
+def is_third_party(name: str) -> bool:
+    """Whether `name` is fully qualified and from a tap other than Homebrew's own."""
+    return bool(QUALIFIED.match(name)) and not is_official(name)
 
 
 def trust_brewfile(text: str, brew: Brew) -> Dict[str, list]:
@@ -72,14 +76,11 @@ def trust_brewfile(text: str, brew: Brew) -> Dict[str, list]:
         tapped.append(tap)
 
     queue: Deque[Tuple[str, str]] = deque()
-    for line in text.splitlines():
-        tap = TAP_LINE.match(line)
-        if tap:
-            ensure_tapped(tap["tap"], tap["remote"])
-            continue
-        entry = ENTRY_LINE.match(line)
-        if entry and not is_official(entry["name"]):
-            queue.append(("formula" if entry["kind"] == "brew" else "cask", entry["name"]))
+    for entry in parse_brewfile(text):
+        if entry.kind == "tap":
+            ensure_tapped(entry.name, entry.remote)
+        elif is_third_party(entry.name):
+            queue.append((entry.kind, entry.name))
 
     # Keyed by kind too: a formula and a cask can share a token in one tap.
     seen: Set[Tuple[str, str]] = set()
@@ -95,22 +96,16 @@ def trust_brewfile(text: str, brew: Brew) -> Dict[str, list]:
         dep_kind = "formula" if kind == "formula" else ANY
         # No --full-name: it loads each dependency, which an untrusted one refuses.
         for dep in brew(["deps", "--direct", "--include-build"] + flag + [name]).split():
-            if QUALIFIED.match(dep) and not is_official(dep):
+            if is_third_party(dep):
                 queue.append((dep_kind, dep))
     return {"tapped": tapped, "trusted": trusted}
 
 
 def main() -> None:
     module = AnsibleModule(argument_spec={"brewfile": {"type": "path", "required": True}})
-
-    def brew(args: List[str]) -> str:
-        rc, out, err = module.run_command(["brew"] + args)
-        if rc != 0:
-            module.fail_json(msg="brew " + " ".join(args) + " failed", rc=rc, stdout=out, stderr=err)
-        return out
-
+    brew = brew_runner(module)
     with open(module.params["brewfile"], encoding="utf-8") as f:
-        result = trust_brewfile(f.read(), brew)
+        result = trust_brewfile(f.read(), lambda args: brew(args)[0])
     module.exit_json(changed=bool(result["tapped"] or result["trusted"]), **result)
 
 
