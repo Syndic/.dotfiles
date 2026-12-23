@@ -28,8 +28,8 @@ for code; every value is escaped.
                      the head it was given for
     ci               {"checked", "required", "notes"}: `checked` is when `required`
                      was read (`date -Iseconds`), `required` is the output of
-                     `gh pr checks <n> --required --json name,bucket` (`[]` if the
-                     repo requires none), `notes` is a list of text
+                     `gh pr checks <n> --required --json name,bucket` (`[]` if it
+                     reports none, as just after a push), `notes` is a list of text
     files            [{"path", "what", "why", "careful"}], in the order to show them;
                      `careful` is a list of the parts worth a careful look
     findings         [{"reviewer", "finding", "outcome", "detail"}]
@@ -259,7 +259,7 @@ def ci_summary(ci: dict) -> str:
     tally = Counter(check["bucket"] for check in ci["required"])
     found = ", ".join(f"{tally[bucket]} {label}" for bucket, label in BUCKETS.items()
                       if tally[bucket])
-    return f"{found or 'No required checks'} at {when(datetime.fromisoformat(ci['checked']))}"
+    return f"{found or 'None reported'} at {when(datetime.fromisoformat(ci['checked']))}"
 
 
 def render_ci(ci: dict) -> str:

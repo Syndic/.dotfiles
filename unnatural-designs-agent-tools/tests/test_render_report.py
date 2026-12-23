@@ -73,6 +73,12 @@ def test_ci_is_never_shown_without_the_time_it_was_checked(tmp_path: Path) -> No
         rr.load_state(path)
 
 
+def test_no_reported_checks_isnt_shown_as_none_required() -> None:
+    """Just after a push, GitHub reports no checks for the new head yet."""
+    html = page(bare() | {"ci": {"checked": "2026-12-23T17:05:00Z", "required": []}})
+    assert "<dt>Required CI</dt><dd>None reported at 23 Dec 2026, 17:05 UTC</dd>" in html
+
+
 def test_every_value_is_escaped() -> None:
     evil = '<script>"x"&'
 
