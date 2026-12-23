@@ -1,5 +1,4 @@
 [
   "mcp__ccd_pr__set_monitor",
-  "mcp__claude-artifacts__publish_files",
-  "mcp__claude-artifacts__edit_version"
+  "mcp__claude-artifacts__publish_files"
 ]

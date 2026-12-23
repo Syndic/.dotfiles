@@ -22,11 +22,8 @@ unchanged.
   (see "The review report") and notifies the user. It fixes CI failures the PR causes and
   surfaces unrelated ones to the user rather than fixing them in the PR. It never merges; the
   user does, after their own review. It turns on Auto-fix with `mcp__ccd_pr__set_monitor` and
-  publishes the report with the artifact tools; in auto mode, add that tool,
-  `mcp__claude-artifacts__publish_files` and `mcp__claude-artifacts__edit_version` to
-  `permissions.allow` or the calls can be denied. (The skill publishes only with
-  `publish_files` today; `edit_version` is the artifact server's tool for small edits to a
-  published page.)
+  publishes the report with `mcp__claude-artifacts__publish_files`; in auto mode, add both
+  tools to `permissions.allow` or the calls can be denied.
 - **`correctness-review-work-item`**: the **correctness reviewer**. It judges whether the PR
   correctly and completely addresses the work item: it runs `/code-review --comment`, reads
   changed docs as a newcomer would, re-checks each round's fixes, and replies to and resolves
