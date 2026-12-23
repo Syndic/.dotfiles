@@ -237,7 +237,8 @@ def render_file(diff: FileDiff, note: dict, pr_url: str) -> str:
     folder, _, name = diff.path.rpartition("/")
     folder_line = f"<span class=folder>{html.escape(folder)}/</span>" if folder else ""
     # The box sits outside <summary>, where a tap on it could also toggle the fold.
-    head = (f'<article data-path="{html.escape(diff.path)}" data-blob="{diff.blob}">'
+    head = (f'<article data-path="{html.escape(diff.path)}" data-blob="{diff.blob}" '
+            f'data-added="{diff.added or 0}" data-deleted="{diff.deleted or 0}">'
             "<label class=viewed><input type=checkbox> Viewed</label>"
             f"<details open><summary>{folder_line}<span class=name>{html.escape(name)}</span> "
             f"{counts(diff.added, diff.deleted)}"
@@ -297,9 +298,10 @@ code{font:.9em ui-monospace,Menlo,monospace}
 dl{display:grid;grid-template-columns:max-content 1fr;gap:4px 16px;margin:0}
 dt,.dim,.folder{color:var(--dim)}dd{margin:0}
 .final{background:var(--mark);padding:8px 12px}
-.progress{position:sticky;top:0;z-index:1;display:flex;align-items:center;gap:12px;
-background:var(--bg);padding:8px 0;border-bottom:1px solid var(--line)}
-progress{flex:1;height:8px;accent-color:var(--add)}
+.progress{position:sticky;top:0;z-index:1;display:flex;flex-wrap:wrap;gap:2px 16px;
+justify-content:space-between;background:var(--bg);padding:8px 0;
+border-bottom:1px solid var(--line);font-variant-numeric:tabular-nums}
+progress{flex:1 0 100%;height:8px;accent-color:var(--add)}
 article{position:relative;border-bottom:1px solid var(--line)}
 summary{cursor:pointer;list-style:none;padding:10px 104px 10px 22px;min-height:44px}
 summary::-webkit-details-marker{display:none}
@@ -326,10 +328,17 @@ const key = 'viewed:' + document.querySelector('header a').textContent;
 const articles = [...document.querySelectorAll('article')];
 let viewed = {};
 try { viewed = JSON.parse(localStorage.getItem(key)) || {}; } catch {}
+const sum = (list, side) => list.reduce((n, a) => n + Number(a.dataset[side]), 0);
+const lines = list => sum(list, 'added') + sum(list, 'deleted');
 const show = () => {
-  const done = articles.filter(a => a.querySelector('input').checked).length;
+  const left = articles.filter(a => !a.querySelector('input').checked);
+  const done = articles.length - left.length;
+  const total = lines(articles);
   document.querySelector('#count').textContent = done;
-  document.querySelector('progress').value = done;
+  document.querySelector('#added').textContent = sum(left, 'added');
+  document.querySelector('#deleted').textContent = sum(left, 'deleted');
+  // As render() sets the bar's max: by files when there are no lines to count.
+  document.querySelector('progress').value = total ? total - lines(left) : done;
 };
 for (const article of articles) {
   const { path, blob } = article.dataset;
@@ -369,13 +378,16 @@ def render(number: int, state: dict, diffs: list[FileDiff], head: str, now: date
         for r in state.get("reviewers", []))
     final = (f"<p class=final><b>Final.</b> The PR is {text(state['final'])}; this report won't "
              "change again.</p>" if state.get("final") else "")
-    total = counts(sum(d.added or 0 for d in diffs), sum(d.deleted or 0 for d in diffs))
+    added, deleted = sum(d.added or 0 for d in diffs), sum(d.deleted or 0 for d in diffs)
+    total = counts(added, deleted)
     files = "".join(render_file(diff, notes.get(diff.path, {}), pr_url) for diff in diffs)
     if diffs:
         files = (f"<div class=progress><span><span id=count>0</span> of {len(diffs)} "
-                 "files viewed</span>"
-                 f'<progress max="{len(diffs)}" value="0" aria-label="Files viewed"></progress>'
-                 f"</div>{files}")
+                 f"files viewed</span><span><b class=add>+<span id=added>{added}</span></b> "
+                 f"<b class=del>−<span id=deleted>{deleted}</span></b> lines left</span>"
+                 # Only binary files and pure renames leave no lines to count.
+                 f'<progress max="{added + deleted or len(diffs)}" value="0" '
+                 f'aria-label="Review progress"></progress></div>{files}')
     rebases = state.get("skipped_rebases", [])
     return f"""<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">

@@ -138,11 +138,23 @@ def test_file_notes_counts_and_careful_parts_are_shown() -> None:
 def test_each_file_folds_and_can_be_marked_viewed() -> None:
     html = page(diffs=[rr.FileDiff("a&b.py", 1, 0, blob="f00d"), rr.FileDiff("gone.py", 0, 9)])
     assert html.count("<details open><summary>") == html.count("<input type=checkbox>") == 2
-    assert '<article data-path="a&amp;b.py" data-blob="f00d">' in html
-    assert '<article data-path="gone.py" data-blob="">' in html
+    assert ('<article data-path="a&amp;b.py" data-blob="f00d" data-added="1" data-deleted="0">'
+            in html)
+    assert '<article data-path="gone.py" data-blob="" data-added="0" data-deleted="9">' in html
+
+
+def test_progress_starts_with_every_file_and_line_left() -> None:
+    html = page(diffs=[rr.FileDiff("a.py", 1, 0), rr.FileDiff("b.py", 2, 9)])
     assert "<span id=count>0</span> of 2 files viewed</span>" in html
+    assert ("<b class=add>+<span id=added>3</span></b> "
+            "<b class=del>−<span id=deleted>9</span></b> lines left") in html
+    assert '<progress max="12" value="0"' in html
+    assert "<progress" not in page(diffs=[])
+
+
+def test_progress_goes_by_files_when_there_are_no_lines_to_count() -> None:
+    html = page(diffs=[rr.FileDiff("logo.png", None, None), rr.FileDiff("moved.py", 0, 0)])
     assert '<progress max="2" value="0"' in html
-    assert "files viewed</span>" not in page(diffs=[])
 
 
 def test_blobs_come_from_the_tree_and_a_deleted_file_has_none() -> None:
