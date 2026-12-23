@@ -12,7 +12,7 @@ from collections import deque
 from typing import Callable, Deque, Dict, List, Optional, Set, Tuple
 
 from ansible.module_utils.basic import AnsibleModule
-from ansible.module_utils.brewfile import parse_brewfile
+from ansible.module_utils.brewfile import brew_runner, parse_brewfile
 
 DOCUMENTATION = r"""
 module: trust_brewfile_entries
@@ -50,6 +50,11 @@ def is_official(name: str) -> bool:
     return name.lower().startswith("homebrew/")
 
 
+def is_third_party(name: str) -> bool:
+    """Whether `name` is fully qualified and from a tap other than Homebrew's own."""
+    return bool(QUALIFIED.match(name)) and not is_official(name)
+
+
 def trust_brewfile(text: str, brew: Brew) -> Dict[str, list]:
     """Tap and trust what `text` (a Brewfile) needs; return what was newly done.
 
@@ -74,7 +79,7 @@ def trust_brewfile(text: str, brew: Brew) -> Dict[str, list]:
     for entry in parse_brewfile(text):
         if entry.kind == "tap":
             ensure_tapped(entry.name, entry.remote)
-        elif QUALIFIED.match(entry.name) and not is_official(entry.name):
+        elif is_third_party(entry.name):
             queue.append((entry.kind, entry.name))
 
     # Keyed by kind too: a formula and a cask can share a token in one tap.
@@ -91,22 +96,16 @@ def trust_brewfile(text: str, brew: Brew) -> Dict[str, list]:
         dep_kind = "formula" if kind == "formula" else ANY
         # No --full-name: it loads each dependency, which an untrusted one refuses.
         for dep in brew(["deps", "--direct", "--include-build"] + flag + [name]).split():
-            if QUALIFIED.match(dep) and not is_official(dep):
+            if is_third_party(dep):
                 queue.append((dep_kind, dep))
     return {"tapped": tapped, "trusted": trusted}
 
 
 def main() -> None:
     module = AnsibleModule(argument_spec={"brewfile": {"type": "path", "required": True}})
-
-    def brew(args: List[str]) -> str:
-        rc, out, err = module.run_command(["brew"] + args)
-        if rc != 0:
-            module.fail_json(msg="brew " + " ".join(args) + " failed", rc=rc, stdout=out, stderr=err)
-        return out
-
+    brew = brew_runner(module)
     with open(module.params["brewfile"], encoding="utf-8") as f:
-        result = trust_brewfile(f.read(), brew)
+        result = trust_brewfile(f.read(), lambda args: brew(args)[0])
     module.exit_json(changed=bool(result["tapped"] or result["trusted"]), **result)
 
 

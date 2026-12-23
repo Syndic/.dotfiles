@@ -5,22 +5,22 @@ dependencies, so a tap with none is either unused or used only through
 unqualified names the role won't trust. See CLAUDE.md ▸ Conventions
 ("Third-party Brewfile entries are trusted by the role").
 """
-import re
 from pathlib import Path
 from typing import List
 
+from homebrew_modules import brewfile, load_module
+
 REPO = Path(__file__).resolve().parents[3]
 BREWFILES = REPO / "brewfiles"
-TAP_LINE = re.compile(r'^\s*tap\s+"(?P<tap>[^"]+)"', re.MULTILINE)
-QUALIFIED_ENTRY = re.compile(r'^\s*(?:brew|cask)\s+"(?P<tap>[^"/]+/[^"/]+)/[^"]+"', re.MULTILINE)
+trust = load_module("trust_brewfile_entries")
 
 
 def unused_taps(text: str) -> List[str]:
-    used = {m.group("tap").lower() for m in QUALIFIED_ENTRY.finditer(text)}
-    return [
-        m.group("tap") for m in TAP_LINE.finditer(text)
-        if not m.group("tap").lower().startswith("homebrew/") and m.group("tap").lower() not in used
-    ]
+    entries = brewfile.parse_brewfile(text)
+    used = {trust.tap_of(e.name).lower() for e in entries
+            if e.kind != "tap" and trust.is_third_party(e.name)}
+    return [e.name for e in entries
+            if e.kind == "tap" and not trust.is_official(e.name) and e.name.lower() not in used]
 
 
 def test_tap_with_a_qualified_entry_is_used() -> None:

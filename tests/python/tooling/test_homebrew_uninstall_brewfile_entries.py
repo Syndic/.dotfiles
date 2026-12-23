@@ -62,12 +62,12 @@ class FakeBrew:
 def run(monkeypatch, capsys, tmp_path):
     """Runs the module's main() on a Brewfile's text; returns (exit code, result)."""
     # AnsibleModule.warn collects into process-wide state, so capture it per test instead.
-    def run_module(text: str, brew: FakeBrew) -> Tuple[int, dict]:
+    def run_module(text: str, brew: FakeBrew, **kwargs) -> Tuple[int, dict]:
         warnings: List[str] = []
         monkeypatch.setattr(
             homebrew_modules.AnsibleModule, "warn", lambda self, msg: warnings.append(msg))
         code, result = homebrew_modules.run_main(
-            uninstall, text, brew, monkeypatch, capsys, tmp_path)
+            uninstall, text, brew, monkeypatch, capsys, tmp_path, **kwargs)
         return code, {**result, "warnings": warnings}
     return run_module
 
@@ -147,6 +147,15 @@ def test_a_brewfile_with_nothing_to_uninstall_calls_no_brew(run, text):
     brew = FakeBrew({"jq": ["1.7"]})
     _, out = run(text, brew)
     assert out["changed"] is False
+    assert brew.calls == []
+
+
+def test_a_machine_without_brew_is_ok_with_a_warning(run):
+    brew = FakeBrew()
+    code, out = run('brew "jq"\n', brew, brew_found=False)
+    assert code == 0
+    assert out["changed"] is False and out["removed"] == []
+    assert out["warnings"] == ["brew is not on PATH, so nothing was uninstalled"]
     assert brew.calls == []
 
 

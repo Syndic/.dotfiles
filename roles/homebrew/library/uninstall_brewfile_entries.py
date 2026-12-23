@@ -9,7 +9,7 @@ from __future__ import annotations
 from typing import Callable, Dict, List, Set, Tuple
 
 from ansible.module_utils.basic import AnsibleModule
-from ansible.module_utils.brewfile import parse_brewfile
+from ansible.module_utils.brewfile import brew_runner, parse_brewfile
 
 DOCUMENTATION = r"""
 module: uninstall_brewfile_entries
@@ -50,8 +50,8 @@ def uninstall_brewfile(text: str, brew: Brew) -> Tuple[List[Dict[str, str]], Lis
 
     `brew` runs one brew command (argv without the `brew`) and returns its stdout and
     stderr, raising or exiting on failure unless called with `check=False`."""
-    wanted = {kind: [e.name for e in parse_brewfile(text) if e.kind == kind]
-              for kind in ("formula", "cask")}
+    entries = parse_brewfile(text)
+    wanted = {kind: [e.name for e in entries if e.kind == kind] for kind in ("formula", "cask")}
     if not any(wanted.values()):
         return [], []
 
@@ -60,29 +60,27 @@ def uninstall_brewfile(text: str, brew: Brew) -> Tuple[List[Dict[str, str]], Lis
     output = {kind: brew(["uninstall", "--" + kind, "--ignore-dependencies"] + names, check=False)
               for kind, names in wanted.items() if names}
     after = installed(brew)
+    still_installed = {(kind, name) for kind, name, _ in after}
 
     warnings = []
     for kind, (out, err) in output.items():
         left = [name for name in wanted[kind]
-                if any((kind, name.split("/")[-1].lower()) == item[:2] for item in after)]
+                if (kind, name.split("/")[-1].lower()) in still_installed]
         if left:
             warnings.append(f"{kind} still installed: {', '.join(left)}. "
                             f"brew uninstall said: {(err or out).strip()}")
-    removed = sorted({item[:2] for item in before - after})
+    removed = sorted({(kind, name) for kind, name, _ in before - after})
     return [{"kind": kind, "name": name} for kind, name in removed], warnings
 
 
 def main() -> None:
     module = AnsibleModule(argument_spec={"brewfile": {"type": "path", "required": True}})
-
-    def brew(args: List[str], check: bool = True) -> Tuple[str, str]:
-        rc, out, err = module.run_command(["brew"] + args)
-        if check and rc != 0:
-            module.fail_json(msg="brew " + " ".join(args) + " failed", rc=rc, stdout=out, stderr=err)
-        return out, err
-
+    # A re-run after Homebrew is gone; running a missing `brew` would fail the module.
+    if not module.get_bin_path("brew"):
+        module.warn("brew is not on PATH, so nothing was uninstalled")
+        module.exit_json(changed=False, removed=[])
     with open(module.params["brewfile"], encoding="utf-8") as f:
-        removed, warnings = uninstall_brewfile(f.read(), brew)
+        removed, warnings = uninstall_brewfile(f.read(), brew_runner(module))
     for warning in warnings:
         module.warn(warning)
     module.exit_json(changed=bool(removed), removed=removed)

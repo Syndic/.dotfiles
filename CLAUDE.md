@@ -576,12 +576,9 @@ module gets this by comparing what `brew list` shows before and after
 `brew uninstall`'s exit code, which is non-zero whenever a Brewfile entry
 wasn't installed. An entry that is still installed afterwards (pinned, say) is
 a warning, not a failure: a failed playbook would stop `uninstall.py` before
-its remaining steps.
-
-Both of the role's modules read Brewfiles through
-`roles/homebrew/module_utils/brewfile.py`, which Ansible exposes as
-`ansible.module_utils.brewfile`; the tooling tests get the same import path from
-`tests/python/tooling/homebrew_modules.py`.
+its remaining steps. For the same reason, a missing `brew` is ok with a warning.
+A `brew list` that runs and fails does fail the task, since the module then
+can't tell what was removed.
 
 ## Output buffering
 
@@ -1494,6 +1491,8 @@ leave every Claude Code session failing to load a marketplace that no longer exi
     siderolabs formulae qualify theirs.
   - Don't add `--full-name` to the `brew deps` call: it loads every
     dependency, and an untrusted one is refused.
+  - `roles/homebrew/module_utils/brewfile.py` holds the Brewfile parser this
+    module shares with `uninstall_brewfile_entries`.
   - The module runs under Ansible's interpreter on the target (see "Two pytest
     runs" for why its tests are in the tooling run).
     `tests/python/tooling/test_homebrew_trust_brewfile_entries.py` covers it
