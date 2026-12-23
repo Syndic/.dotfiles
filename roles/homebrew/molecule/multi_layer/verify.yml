@@ -88,14 +88,6 @@
   gather_facts: false
   environment:
     HOMEBREW_NO_AUTO_UPDATE: "1"
-  vars:
-    group_sets:
-      - purpose
-      - os
-    common_brewfile: /tmp/molecule-homebrew/common.Brewfile
-    group_purpose_brewfile: /tmp/molecule-homebrew/purpose.Brewfile
-    group_os_brewfile: /tmp/molecule-homebrew/os.Brewfile
-    host_brewfile: /tmp/molecule-homebrew/host.Brewfile
   tasks:
     - name: Uninstall every layer
       ansible.builtin.include_role:
