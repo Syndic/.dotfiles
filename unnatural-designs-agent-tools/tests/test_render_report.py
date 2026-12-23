@@ -1,0 +1,248 @@
+"""Tests for scripts/render_report.py. Git runs against real temp repos."""
+
+import copy
+import json
+import re
+import subprocess
+import sys
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+import render_report as rr  # noqa: E402
+
+NOW = datetime(2026, 12, 23, 18, 30, tzinfo=timezone.utc)
+HEAD = "0123456789abcdef0123456789abcdef01234567"
+STATE = {
+    "repo": "o/r",
+    "title": "Add a thing",
+    "base": "main",
+    "reviewers": [{"name": "Correctness", "verdict": "AGREE", "head": HEAD}],
+    "ci": {"checked": "2026-12-23T17:05:00+00:00",
+           "required": [{"name": "python", "bucket": "pass"}, {"name": "bash", "bucket": "pass"},
+                        {"name": "molecule-all", "bucket": "pending"}],
+           "notes": ["`e2e` was skipped"]},
+    "files": [{"path": "src/app/main.py", "what": "Adds `run()`", "why": "The issue asks",
+               "careful": ["the retry loop"]}],
+    "findings": [{"reviewer": "cleanup", "finding": "Duplicate helper", "outcome": "fixed",
+                  "detail": "abc1234"}],
+    "review_notes": ["One open thread of yours"],
+    "not_verified": ["macOS"],
+    "skipped_rebases": ["a..b onto c"],
+}
+DIFFS = [rr.FileDiff("README.md", 1, 0), rr.FileDiff("src/app/main.py", 12, 3)]
+
+
+@pytest.fixture(autouse=True)
+def utc():
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setenv("TZ", "UTC")
+        time.tzset()
+        yield
+    time.tzset()
+
+
+def page(state: dict | None = None, diffs: list | None = None) -> str:
+    return rr.render(7, STATE if state is None else state, DIFFS if diffs is None else diffs,
+                     HEAD, NOW)
+
+
+def bare() -> dict:
+    return {key: STATE[key] for key in ("repo", "title", "base")}
+
+
+def test_header_names_the_pr_head_time_verdicts_and_ci() -> None:
+    header = page().split("</header>")[0]
+    assert '<a href="https://github.com/o/r/pull/7">o/r#7</a>' in header
+    assert "<title>r#7 — What changed</title>" in header
+    assert "<code>0123456</code>" in header
+    assert "23 Dec 2026, 18:30 UTC" in header
+    assert "<dt>Correctness</dt><dd>AGREE at <code>0123456</code></dd>" in header
+    assert "1 running, 2 passed at 23 Dec 2026, 17:05 UTC" in header
+
+
+def test_ci_is_never_shown_without_the_time_it_was_checked(tmp_path: Path) -> None:
+    html = page()
+    assert html.count("2 passed") == html.count("2 passed at 23 Dec 2026, 17:05 UTC") == 2
+    state = bare() | {"ci": {"required": []}}
+    path = tmp_path / "state.json"
+    path.write_text(json.dumps(state))
+    with pytest.raises(rr.StateError, match="checked"):
+        rr.load_state(path)
+
+
+def test_every_value_is_escaped() -> None:
+    evil = '<script>"x"&'
+
+    def poison(value):
+        if isinstance(value, dict):
+            return {k: v if k in ("repo", "checked", "bucket") else poison(v)
+                    for k, v in value.items()}
+        return [poison(v) for v in value] if isinstance(value, list) else evil
+
+    state = poison(copy.deepcopy(STATE)) | {"final": evil}
+    html = page(state, [rr.FileDiff(f"{evil}/{evil}", 1, 1, old_path=evil),
+                        rr.FileDiff(evil, 1, 1)])
+    assert "<script" not in html
+    assert '"x"' not in html
+    # title, 1 verdict (name, verdict, head), 3 check names, 1 CI note, 4 finding fields,
+    # 3 lists of text, `final`, 3 file notes, and 4 path parts
+    assert html.count("&lt;script&gt;") >= 20
+
+
+def test_backticks_become_code_after_escaping() -> None:
+    assert rr.text("use `a<b>` now") == "use <code>a&lt;b&gt;</code> now"
+
+
+def test_empty_sections_render_cleanly() -> None:
+    html = page(bare(), [])
+    assert html.count("<p class=dim>None.</p>") == 4  # files, review outcome, CI, not verified
+    assert "<ul></ul>" not in html
+    assert "Rebases not sent" not in html
+    assert "Final." not in html
+    assert "Not checked yet" in html
+
+
+def test_path_splits_into_folder_and_name() -> None:
+    html = page()
+    assert "<span class=folder>src/app/</span><span class=name>main.py</span>" in html
+    assert re.search(r'<a class=path href="[^"]+"><span class=name>README.md</span>', html)
+
+
+def test_diff_link_matches_githubs_anchor() -> None:
+    """The digest is the one GitHub's /pull/262/files page uses for this repo's CLAUDE.md."""
+    assert rr.diff_link("https://github.com/o/r/pull/7", "CLAUDE.md") == (
+        "https://github.com/o/r/pull/7/files"
+        "#diff-6ebdb617a8104a7756d0cf36578ab01103dc9f07e4dc6feb751296b9c402faf7")
+
+
+def test_files_follow_the_states_order_then_the_diffs() -> None:
+    html = page()
+    assert html.index("main.py") < html.index("README.md")
+
+
+def test_file_notes_counts_and_careful_parts_are_shown() -> None:
+    html = page()
+    assert "<b class=add>+12</b> <b class=del>−3</b>" in html
+    assert "<b class=add>+13</b> <b class=del>−3</b>" in html  # the total
+    assert "<p>Adds <code>run()</code></p><p>The issue asks</p>" in html
+    assert "<li>the retry loop</li>" in html
+
+
+def test_final_marks_the_report() -> None:
+    assert "The PR is merged" in page(STATE | {"final": "merged"})
+
+
+def test_numstat_handles_renames_binaries_and_odd_names() -> None:
+    out = "1\t2\tsrc/a b.py\0-\t-\tlogo.png\0" "3\t0\t\0old/x.py\0new/x.py\0"
+    assert rr.parse_numstat(out) == [
+        rr.FileDiff("src/a b.py", 1, 2),
+        rr.FileDiff("logo.png", None, None),
+        rr.FileDiff("new/x.py", 3, 0, old_path="old/x.py"),
+    ]
+    assert "binary" in page(diffs=[rr.FileDiff("logo.png", None, None)])
+
+
+@pytest.mark.parametrize("change, message", [
+    ({"not_verifed": []}, "unknown keys: not_verifed"),
+    ({"title": ""}, "missing keys: title"),
+    ({"repo": 'o/r" onclick="x'}, "owner/name"),
+])
+def test_a_bad_state_file_is_refused(tmp_path: Path, change: dict, message: str) -> None:
+    path = tmp_path / "state.json"
+    path.write_text(json.dumps(STATE | change))
+    with pytest.raises(rr.StateError, match=message):
+        rr.load_state(path)
+
+
+# --------------------------------------------------------------------------- #
+# The command, in a real worktree
+# --------------------------------------------------------------------------- #
+
+
+def git(cwd: Path, *args: str) -> str:
+    return subprocess.run(["git", "-C", str(cwd), *args], check=True, capture_output=True,
+                          text=True).stdout.strip()
+
+
+@pytest.fixture
+def worktree(tmp_path: Path, monkeypatch) -> Path:
+    """A linked worktree with one commit past origin/main, as the current directory."""
+    config = tmp_path / "gitconfig"
+    config.write_text("[user]\n\tname = T\n\temail = t@example.com\n[commit]\n\tgpgsign = false\n")
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(config))
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+    main, linked = tmp_path / "main", tmp_path / "linked"
+    git(tmp_path, "init", "-q", "-b", "main", str(main))
+    git(main, "commit", "-q", "--allow-empty", "-m", "base")
+    git(main, "update-ref", "refs/remotes/origin/main", "HEAD")
+    git(main, "worktree", "add", "-q", "-b", "work", str(linked))
+    (linked / "sub").mkdir()
+    (linked / "sub" / "é.txt").write_text("one\ntwo\n")
+    git(linked, "add", ".")
+    git(linked, "commit", "-qm", "work")
+    monkeypatch.chdir(linked / "sub")
+    return linked
+
+
+def run_script() -> subprocess.CompletedProcess:
+    return subprocess.run([sys.executable, rr.__file__, "7"], capture_output=True, text=True)
+
+
+def write_state(worktree: Path, state: dict) -> None:
+    folder = worktree / rr.FOLDER
+    folder.mkdir(exist_ok=True)
+    (folder / "pr-7.json").write_text(json.dumps(state))
+
+
+def test_command_writes_the_page_and_reports_note_mismatches(worktree: Path) -> None:
+    write_state(worktree, STATE)
+    done = run_script()
+    assert done.returncode == 0, done.stderr
+    result = json.loads(done.stdout)
+    html = Path(result["page"]).read_text(encoding="utf-8")
+    assert Path(result["page"]) == worktree.resolve() / rr.FOLDER / "pr-7.html"
+    assert result["title"] == "r#7 — What changed"
+    assert result["warnings"] == ["no note for sub/é.txt",
+                                  "note for a file not in the diff: src/app/main.py"]
+    assert "<span class=name>é.txt</span>" in html
+    assert "<b class=add>+2</b>" in html
+    assert git(worktree, "rev-parse", "--short=7", "HEAD") in html
+
+
+def test_command_excludes_its_folder_once(worktree: Path) -> None:
+    exclude = worktree.parent / "main" / ".git" / "info" / "exclude"
+    exclude.parent.mkdir(exist_ok=True)
+    exclude.write_text("*.log")  # no trailing newline
+    write_state(worktree, STATE)
+    for _ in range(2):
+        assert run_script().returncode == 0
+    assert exclude.read_text() == f"*.log\n/{rr.FOLDER}/\n"
+    assert git(worktree, "status", "--porcelain", "--untracked-files=all") == ""
+
+
+def test_command_leaves_exclude_alone_when_the_repo_already_ignores_the_folder(
+        worktree: Path) -> None:
+    (worktree / ".gitignore").write_text(f"{rr.FOLDER}/\n")
+    exclude = worktree.parent / "main" / ".git" / "info" / "exclude"
+    before = exclude.read_text() if exclude.exists() else None
+    write_state(worktree, STATE)
+    assert run_script().returncode == 0
+    assert (exclude.read_text() if exclude.exists() else None) == before
+
+
+@pytest.mark.parametrize("state, message", [
+    (None, "no state file"),
+    (STATE | {"files": [{"what": "no path"}]}, "shape"),
+    (STATE | {"base": "gone"}, "origin/gone"),
+])
+def test_command_explains_a_failure(worktree: Path, state: dict | None, message: str) -> None:
+    if state is not None:
+        write_state(worktree, state)
+    done = run_script()
+    assert done.returncode == 1
+    assert message in done.stderr
+    assert "Traceback" not in done.stderr

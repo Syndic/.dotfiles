@@ -56,12 +56,17 @@
           - _fresh.enabledPlugins['unnatural-designs-agent-tools@unnatural-designs-agent-tools'] == true
           - _disabled.enabledPlugins['unnatural-designs-agent-tools@unnatural-designs-agent-tools'] == false
 
-    - name: The owned allow rule is appended once, after existing rules
+    - name: Each owned allow rule is appended once, after existing rules
+      vars:
+        _artifact_rules:
+          - mcp__claude-artifacts__publish_files
+          - mcp__claude-artifacts__edit_version
+        _owned_rules: "{{ ['mcp__ccd_pr__set_monitor'] + _artifact_rules }}"
       ansible.builtin.assert:
         that:
-          - "_seeded.permissions.allow == ['Bash(git status)', 'mcp__ccd_pr__set_monitor']"
-          - "_fresh.permissions == {'allow': ['mcp__ccd_pr__set_monitor']}"
-          - "_allowed.permissions.allow == ['mcp__ccd_pr__set_monitor', 'Read']"
+          - _seeded.permissions.allow == ['Bash(git status)'] + _owned_rules
+          - "_fresh.permissions == {'allow': _owned_rules}"
+          - _allowed.permissions.allow == ['mcp__ccd_pr__set_monitor', 'Read'] + _artifact_rules
 
     - name: The created file holds only the owned keys
       ansible.builtin.assert:

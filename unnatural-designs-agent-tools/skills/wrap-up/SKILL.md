@@ -50,7 +50,8 @@ Each of these is a loose end:
 - **Working tree**
   - Uncommitted or untracked changes: `git status --porcelain --untracked-files=all`.
   - Files you wrote into the checkout as scratch (a commit message, a log), even
-    where git ignores them and `status` doesn't show them.
+    where git ignores them and `status` doesn't show them. The review report's own
+    files, in `.implement-work-item/`, don't count: they go with the worktree.
   - Commits that aren't on the remote. The `branch` item's reason says
     `unpushed`; or its PR isn't merged and
     `git rev-list --count HEAD --not --remotes` isn't 0. (A merged PR's remote

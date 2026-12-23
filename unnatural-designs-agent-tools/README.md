@@ -18,11 +18,13 @@ unchanged.
   cleanup reviewer, then checks the branch and devcontainer. It has a subagent check the work
   item's claims against the code, and stops to ask about any ambiguity before coding. It opens
   a PR, hands it to both reviewers, and iterates with them until both agree, bringing
-  disagreements to the user. Once they agree, it notifies the user with a per-file summary for
-  the merge review. It fixes CI failures the PR causes and surfaces unrelated ones to the user
-  rather than fixing them in the PR. It never merges; the user does, after their own review. It
-  turns on Auto-fix with `mcp__ccd_pr__set_monitor`; in auto mode, add that to
-  `permissions.allow` or the call can be denied.
+  disagreements to the user. Once they agree, it publishes a review report for the merge review
+  (see "The review report") and notifies the user. It fixes CI failures the PR causes and
+  surfaces unrelated ones to the user rather than fixing them in the PR. It never merges; the
+  user does, after their own review. It turns on Auto-fix with `mcp__ccd_pr__set_monitor` and
+  publishes the report with the artifact tools; in auto mode, add that tool,
+  `mcp__claude-artifacts__publish_files` and `mcp__claude-artifacts__edit_version` to
+  `permissions.allow` or the calls can be denied.
 - **`correctness-review-work-item`**: the **correctness reviewer**. It judges whether the PR
   correctly and completely addresses the work item: it runs `/code-review --comment`, reads
   changed docs as a newcomer would, re-checks each round's fixes, and replies to and resolves
@@ -43,10 +45,8 @@ unchanged.
   follow-ups only the conversation knows about. If it finds any, it reports them and leaves the
   session's resources alone. If not, it archives the sessions this one started and removes this
   checkout's devcontainer (with its image and docker-in-docker volumes), its merged branch and
-  its review report. Either way it fast-forwards the repo's main worktree and offers to delete
-  review reports that other sessions left behind. A **review report** is a private claude.ai
-  artifact about one PR, titled `<repo>#<number> — What changed`. No skill here publishes one
-  yet, so for now `wrap-up` finds none.
+  its review report (see "The review report"). Either way it fast-forwards the repo's main
+  worktree and offers to delete review reports that other sessions left behind.
 - **`dev-cleanup`**: reaps what archived sessions leave behind, across the whole machine. It
   has no hooks or schedules.
 
@@ -171,6 +171,31 @@ and both reviewers' verdicts coming back; Round 1 is the reviewers' first pass.
   conversation: say those in its session.
 - **Escalation.** The implementer keeps a separate count of `VERDICT: <n> OPEN` rounds per
   reviewer; three in a row from one reviewer goes to the user.
+
+## The review report
+
+A **review report** is a private claude.ai artifact about one PR, titled
+`<repo>#<number> — What changed`. It is an artifact so that it can be read in the Claude app
+beside GitHub's diff, on a phone too. It holds what changed in each file and why, with a link
+to that file in the PR's diff, then the review outcome, CI, and what wasn't verified.
+
+- **Published** by `implement-work-item` when both reviewers agree. The chat message then
+  carries only a headline, the link and anything the user has to decide. Without the artifact
+  tools, the report's contents are the chat message instead.
+- **Updated in place** whenever the PR or its review state changes, until the PR merges or
+  closes; the last update marks it final. The **Republish?** column of `implement-work-item`'s
+  event table names each point. The app doesn't wake the implementer when CI passes, so the
+  report gives the time CI was checked.
+- **Commented on** by the user: a comment sent to Claude from the report reaches the
+  implementer, which handles it like a message typed in its session and replies in the thread.
+- **Deleted** by `wrap-up`, in the same session once the PR has merged or closed, or from a
+  later session's list of reports left behind.
+
+The implementer keeps the report's data in `.implement-work-item/pr-<number>.json` at the
+worktree's root, and `scripts/render_report.py` renders the page beside it from that and
+`git diff`. Its docstring gives the file's shape. The script adds the folder to the
+repository's `info/exclude`, since an untracked file that git doesn't ignore would make the
+worktree look like it holds unsaved work; ignored files are deleted with the worktree.
 
 ## Fast-forwarding a main worktree
 
