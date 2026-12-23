@@ -87,7 +87,8 @@ there rather than a copy here. What is local to this repo:
   guards both hooks.
 - **`.devcontainer/initialize.py` is the host stub**, per-consumer by design
   (shared code shouldn't run on a developer's host). It runs on the host's `python3`,
-  which must be 3.10 or newer, so it's standard-library only but not held to 3.9.
+  whose minimum version README "Dev environment" gives, so it's standard-library only
+  but not held to 3.9.
   It writes `.git-plumbing/` and the `.host-*` symlinks `devcontainer.json` binds:
   the git common dir, `known_hosts` (writable, found via `ssh -G`), and the
   file `gpg.ssh.allowedSignersFile` names (read-only).

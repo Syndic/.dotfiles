@@ -2,8 +2,8 @@
 
 Presents host state in the shape the base image's plumbing consumes: reads into
 .git-plumbing/, host-discovered paths as `.host-*` symlinks devcontainer.json binds.
-Standard library only, since it runs on the host's own Python (3.10 or newer). See
-CLAUDE.md "Devcontainer host plumbing".
+Standard library only, since it runs on the host's own Python (README "Dev environment"
+has the minimum version). See CLAUDE.md "Devcontainer host plumbing".
 """
 
 import os
