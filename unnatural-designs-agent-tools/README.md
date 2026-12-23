@@ -179,7 +179,9 @@ and both reviewers' verdicts coming back; Round 1 is the reviewers' first pass.
 A **review report** is a private claude.ai artifact about one PR, titled
 `<repo>#<number> — What changed`. It is an artifact so that it can be read in the Claude app
 beside GitHub's diff, on a phone too. It holds what changed in each file and why, with a link
-to that file in the PR's diff, then the review outcome, CI, and what wasn't verified.
+to that file in the PR's diff, then the review outcome, CI, and what wasn't verified. Each
+file folds and can be marked viewed, with a count of how many have been. The marks stay in the
+browser they were made in, and a file that changes afterwards becomes unviewed again.
 
 - **Published** by `implement-work-item` when both reviewers agree. The chat message then
   carries only a headline, the link and anything the user has to decide. If it can't

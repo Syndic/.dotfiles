@@ -2,7 +2,6 @@
 
 import copy
 import json
-import re
 import subprocess
 import sys
 import time
@@ -86,8 +85,9 @@ def test_every_value_is_escaped() -> None:
     state = poison(copy.deepcopy(STATE)) | {"final": evil}
     html = page(state, [rr.FileDiff(f"{evil}/{evil}", 1, 1, old_path=evil),
                         rr.FileDiff(evil, 1, 1)])
-    assert "<script" not in html
+    assert evil not in html
     assert '"x"' not in html
+    assert html.count("<script") == 1  # the page's own
 
 
 def test_backticks_become_code_after_escaping() -> None:
@@ -106,7 +106,7 @@ def test_empty_sections_render_cleanly() -> None:
 def test_path_splits_into_folder_and_name() -> None:
     html = page()
     assert "<span class=folder>src/app/</span><span class=name>main.py</span>" in html
-    assert re.search(r'<a class=path href="[^"]+"><span class=name>README.md</span>', html)
+    assert "<summary><span class=name>README.md</span>" in html  # no folder line
 
 
 def test_diff_link_matches_githubs_anchor() -> None:
@@ -127,6 +127,22 @@ def test_file_notes_counts_and_careful_parts_are_shown() -> None:
     assert "<b class=add>+13</b> <b class=del>−3</b>" in html  # the total
     assert "<p>Adds <code>run()</code></p><p>The issue asks</p>" in html
     assert "<li>the retry loop</li>" in html
+
+
+def test_each_file_folds_and_can_be_marked_viewed() -> None:
+    html = page(diffs=[rr.FileDiff("a&b.py", 1, 0, blob="f00d"), rr.FileDiff("gone.py", 0, 9)])
+    assert html.count("<details open><summary>") == html.count("<input type=checkbox>") == 2
+    assert '<article data-path="a&amp;b.py" data-blob="f00d">' in html
+    assert '<article data-path="gone.py" data-blob="">' in html
+    assert "<span>0 of 2 files viewed</span>" in html
+    assert '<progress max="2" value="0"' in html
+    assert "files viewed</span>" not in page(diffs=[])
+
+
+def test_blobs_come_from_the_tree_and_a_deleted_file_has_none() -> None:
+    diffs = [rr.FileDiff("src/a b.py", 1, 0), rr.FileDiff("gone.py", 0, 9)]
+    rr.add_blobs(diffs, "100644 blob f00d\tsrc/a b.py\x00100644 blob beef\tother.py\0")
+    assert [diff.blob for diff in diffs] == ["f00d", ""]
 
 
 def test_final_marks_the_report() -> None:
@@ -220,6 +236,7 @@ def test_command_writes_the_page_and_reports_note_mismatches(worktree: Path) -> 
                                   "note for a file not in the diff: src/app/main.py"]
     assert "<span class=name>é.txt</span>" in html
     assert "<b class=add>+2</b>" in html
+    assert f'data-blob="{git(worktree, "rev-parse", "HEAD:sub/é.txt")}"' in html
     assert git(worktree, "rev-parse", "--short=7", "HEAD") in html
 
 

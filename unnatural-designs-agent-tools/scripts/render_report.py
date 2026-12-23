@@ -9,6 +9,11 @@ writes `pr-<n>.html` beside it, taking the files and their line counts from
 for rendering after a merge. Adds that folder to the repo's `info/exclude` unless
 git already ignores it. Never writes the state file.
 
+Each file on the page folds, and has a "Viewed" box that folds it and counts towards
+the progress shown above the files. The marks live in the reader's browser, so they
+survive a republish but don't reach another device. Each is tied to the file's
+content, so a file that changes afterwards is unviewed again.
+
 Prints JSON: `page` (the path to publish), `title` (the artifact's title) and
 `warnings` (files with no note, notes for files no longer in the diff). A state file
 it can't use exits 1 with the reason on stderr.
@@ -80,6 +85,7 @@ class FileDiff:
     added: int | None  # None for a binary file
     deleted: int | None
     old_path: str = ""  # set for a rename
+    blob: str = ""  # git's id for the file's content at the head; empty if deleted
 
 
 # --------------------------------------------------------------------------- #
@@ -105,6 +111,14 @@ def parse_numstat(out: str) -> list[FileDiff]:
         counts = [None if n == "-" else int(n) for n in (added, deleted)]
         files.append(FileDiff(path or next(fields), *counts, old_path=old))
     return files
+
+
+def add_blobs(diffs: list[FileDiff], tree: str) -> None:
+    """Fill in each file's `blob` from `git ls-tree -r -z` output."""
+    entries = (entry.split("\t", 1) for entry in tree.split("\0") if entry)
+    blobs = {path: info.split()[2] for info, path in entries}
+    for diff in diffs:
+        diff.blob = blobs.get(diff.path, "")
 
 
 def diff_base(root: Path, base: str, head: str, saved: Path) -> str:
@@ -224,15 +238,19 @@ def counts(added: int | None, deleted: int | None) -> str:
 def render_file(diff: FileDiff, note: dict, pr_url: str) -> str:
     folder, _, name = diff.path.rpartition("/")
     folder_line = f"<span class=folder>{html.escape(folder)}/</span>" if folder else ""
-    parts = [f'<a class=path href="{diff_link(pr_url, diff.path)}">{folder_line}'
-             f"<span class=name>{html.escape(name)}</span></a>",
-             counts(diff.added, diff.deleted)]
+    # The box sits outside <summary>, where a tap on it could also toggle the fold.
+    head = (f'<article data-path="{html.escape(diff.path)}" data-blob="{diff.blob}">'
+            "<label class=viewed><input type=checkbox> Viewed</label>"
+            f"<details open><summary>{folder_line}<span class=name>{html.escape(name)}</span> "
+            f"{counts(diff.added, diff.deleted)}"
+            "<span class=changed hidden>Changed since you viewed it</span></summary>")
+    parts = [f'<p><a href="{diff_link(pr_url, diff.path)}">Open in the diff</a></p>']
     if diff.old_path:
         parts.append(f"<p class=dim>Renamed from {html.escape(diff.old_path)}</p>")
     parts += [f"<p>{text(note[key])}</p>" for key in ("what", "why") if note.get(key)]
     if note.get("careful"):
         parts.append(f"<div class=careful><b>Look carefully</b>{bullets(note['careful'])}</div>")
-    return f"<article>{''.join(parts)}</article>"
+    return f"{head}{''.join(parts)}</details></article>"
 
 
 def ci_summary(ci: dict) -> str:
@@ -281,14 +299,63 @@ code{font:.9em ui-monospace,Menlo,monospace}
 dl{display:grid;grid-template-columns:max-content 1fr;gap:4px 16px;margin:0}
 dt,.dim,.folder{color:var(--dim)}dd{margin:0}
 .final{background:var(--mark);padding:8px 12px}
-article{display:grid;grid-template-columns:1fr max-content;gap:0 12px;
-border-top:1px solid var(--line);padding:12px 0}
-article:first-of-type{border-top:0}article>:not(.path,.counts){grid-column:1/-1}
-.path{text-decoration:none;padding:2px 0}.path:hover .name{text-decoration:underline}
+.progress{position:sticky;top:0;z-index:1;display:flex;align-items:center;gap:12px;
+background:var(--bg);padding:8px 0;border-bottom:1px solid var(--line)}
+progress{flex:1;height:8px;accent-color:var(--add)}
+article{position:relative;border-bottom:1px solid var(--line)}
+summary{cursor:pointer;list-style:none;padding:10px 104px 10px 22px;min-height:44px}
+summary::-webkit-details-marker{display:none}
+summary::before{content:"";position:absolute;left:3px;top:20px;width:7px;height:7px;
+border:solid var(--dim);border-width:0 2px 2px 0;transform:rotate(-45deg)}
+[open]>summary::before{transform:rotate(45deg)}
+details>:not(summary){margin-left:22px}details>:last-child:not(summary){margin-bottom:14px}
+.viewed{position:absolute;right:0;top:0;z-index:0;display:flex;align-items:center;gap:6px;
+min-height:44px;padding-left:12px;font-size:14px;cursor:pointer}
+.viewed input{width:18px;height:18px;margin:0;accent-color:var(--add)}
+:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
 .folder{display:block;font-size:13px}.name{font-weight:700;font-size:17px}
-.counts{align-self:end;font-variant-numeric:tabular-nums}
+.done .name{font-weight:400;color:var(--dim)}
+.changed:not([hidden]){display:block;font-size:13px;color:var(--del)}
+.counts{font-variant-numeric:tabular-nums;white-space:nowrap}
 .add{color:var(--add)}.del{color:var(--del)}
 .careful{background:var(--mark);padding:8px 12px;margin-top:6px}
+"""
+
+# Storage can be missing or throw in the artifact viewer; the boxes still work without it.
+SCRIPT = """
+{
+const key = 'viewed:' + document.querySelector('header a').textContent;
+const articles = [...document.querySelectorAll('article')];
+let viewed = {};
+try { viewed = JSON.parse(localStorage.getItem(key)) || {}; } catch {}
+const show = () => {
+  const done = articles.filter(a => a.querySelector('input').checked).length;
+  document.querySelector('.progress span').textContent =
+    `${done} of ${articles.length} files viewed`;
+  document.querySelector('progress').value = done;
+};
+for (const article of articles) {
+  const { path, blob } = article.dataset;
+  const box = article.querySelector('input');
+  const fold = article.querySelector('details');
+  const changed = article.querySelector('.changed');
+  const mark = () => {
+    article.classList.toggle('done', box.checked);
+    fold.open = !box.checked;
+  };
+  box.checked = viewed[path] === blob;
+  changed.hidden = box.checked || !(path in viewed);
+  mark();
+  box.addEventListener('change', () => {
+    if (box.checked) viewed[path] = blob; else delete viewed[path];
+    changed.hidden = true;
+    mark();
+    show();
+    try { localStorage.setItem(key, JSON.stringify(viewed)); } catch {}
+  });
+}
+if (articles.length) show();
+}
 """
 
 
@@ -307,12 +374,17 @@ def render(number: int, state: dict, diffs: list[FileDiff], head: str, now: date
              "change again.</p>" if state.get("final") else "")
     total = counts(sum(d.added or 0 for d in diffs), sum(d.deleted or 0 for d in diffs))
     files = "".join(render_file(diff, notes.get(diff.path, {}), pr_url) for diff in diffs)
+    if diffs:
+        files = (f"<div class=progress><span>0 of {len(diffs)} files viewed</span>"
+                 f'<progress max="{len(diffs)}" value="0" aria-label="Files viewed"></progress>'
+                 f"</div>{files}")
     rebases = state.get("skipped_rebases", [])
     return f"""<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
 <title>{html.escape(report_title(repo, number))}</title>
 <meta name="claude:search" content="A review report for one pull request: what changed in each \
-file and why, what the reviewers found, CI, and what wasn't verified. Read it beside the diff.">
+file and why, what the reviewers found, CI, and what wasn't verified. Read it beside the diff, \
+folding each file as you mark it viewed.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <style>{STYLE}</style></head><body><main>
 <header><a href="{pr_url}">{html.escape(repo)}#{number}</a><h1>{text(state['title'])}</h1>{final}
@@ -324,7 +396,7 @@ file and why, what the reviewers found, CI, and what wasn't verified. Read it be
 {section("CI", render_ci(ci))}
 {section("Not verified", bullets(state.get("not_verified", [])))}
 {section("Rebases not sent for review", bullets(rebases)) if rebases else ""}
-</main></body></html>
+</main><script>{SCRIPT}</script></body></html>
 """
 
 
@@ -352,6 +424,7 @@ def main() -> int:
         head = git(root, "rev-parse", "HEAD").strip()
         start = diff_base(root, state["base"], head, state_file.with_suffix(".base"))
         diffs = parse_numstat(git(root, "diff", "--numstat", "-z", "-M", start, head))
+        add_blobs(diffs, git(root, "ls-tree", "-r", "-z", head))
         page = render(number, state, diffs, head, datetime.now())
     except subprocess.CalledProcessError as exc:
         print(f"{' '.join(exc.cmd)} failed: {exc.stderr.strip()}", file=sys.stderr)
