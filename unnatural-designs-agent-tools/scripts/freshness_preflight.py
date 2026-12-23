@@ -171,7 +171,6 @@ def check_plugin_checkout(plugin_root: Path, checkout: Path | None, base: str | 
     if checkout is None or base is None:
         return Check("plugin", UNVERIFIED, why)
     pull = f"git -C {checkout} pull --ff-only --no-autostash"
-    fix = f"the user runs `{pull}`, then a new session loads the current skill"
     behind = count(checkout, f"HEAD..{base}", runner)
     own = count(checkout, f"{base}..HEAD", runner)
     if own is None or behind is None:
@@ -182,7 +181,7 @@ def check_plugin_checkout(plugin_root: Path, checkout: Path | None, base: str | 
         detail = f"{checkout} is {state} {base}"
         if not own and not local_edits and main_worktree_on(checkout, base, runner):
             return Check("plugin", STALE, detail, pull, owner=IMPLEMENTER)
-        return Check("plugin", STALE, detail, "stop; " + fix)
+        return Check("plugin", STALE, detail, f"stop; the user runs `{pull}`")
     if local_edits:
         return Check("plugin", STALE, f"{plugin_root} has uncommitted changes",
                      "stop and tell the user")

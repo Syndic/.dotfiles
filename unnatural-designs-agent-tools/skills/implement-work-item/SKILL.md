@@ -117,9 +117,8 @@ Step 0.1 sends you here with a stale `skill`, or a stale `plugin` that is
 `action`, and what they can do about it:
 
 - **`plugin`**: fix it, or accept it by name. After a fix this session can go on if
-  `skill` is current or accepted, whatever the `action` says about a new session.
-  Leave the fix to them (the plugin README's "Fast-forwarding a main worktree"
-  says when a skill may pull).
+  `skill` is current or accepted. Leave the fix to them (the plugin README's
+  "Fast-forwarding a main worktree" says when a skill may pull).
 - **`skill`**: accept it by name, or start again in a new session.
 
 Then wait. Act on their reply in the turn it starts, again with every command in the
