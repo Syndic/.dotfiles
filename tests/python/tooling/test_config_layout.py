@@ -815,15 +815,14 @@ def test_renovate_carves_pre_1_0_minors_out_of_the_batch() -> None:
 def test_renovate_carves_ansible_core_minors_out_of_the_batch() -> None:
     """ansible-core's 2.X.0 is its major release; see CLAUDE.md
     "Dependency updates"."""
-    rules = [
-        r
-        for r in _renovate_config()["packageRules"]
-        if "ansible-core" in r.get("matchPackageNames", [])
-    ]
+    rules = _renovate_config()["packageRules"]
+    assert len([r for r in rules if "ansible-core" in r.get("matchPackageNames", [])]) == 1
 
-    assert len(rules) == 1
-    assert _is_carve_out(rules[0]), "the rule must group ansible-core outside the batch"
-    assert rules[0]["matchUpdateTypes"] == ["minor"], "patches stay in the batch"
+    dep = {"depName": "ansible-core", "packageName": "ansible-core", "currentValue": "==2.22.1"}
+    groups = {"minor": "ansible-core release", "patch": _CATCH_ALL_GROUP, "major": None}
+    for update_type, group in groups.items():
+        placed = _renovate_group_for(rules, {**dep, "updateType": update_type})
+        assert placed == (True, group), f"{update_type}: {placed}"
 
 
 def test_precommit_hooks_run_the_pinned_venv_tools() -> None:
