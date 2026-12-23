@@ -336,8 +336,8 @@ Tell the user what the reviewer reported and wait. Once they say it's fixed:
 Once both reviewers have returned their verdicts for the current round and
 neither's turn is running, bring the branch up to date only with the
 `unnatural-designs-agent-tools:update-pr-base` skill, which rebases (never
-`mcp__ccd_host__sync_with_base_branch`, which merges). It stops on conflicts:
-report them to the user and wait, and once they're resolved finish the skill's
+`mcp__ccd_host__sync_with_base_branch`, which merges). If it stops on a conflict,
+report it to the user and wait, and once it's resolved finish the skill's
 remaining steps. Then handle it as [A rebase](#a-rebase) says.
 
 ### A rebase
@@ -350,10 +350,10 @@ every message to them (Round 1's hand-off to the cleanup reviewer included), and
 decide only once both verdicts are in. Skip the round only when all of these
 hold:
 
-1. The rebase finished without stopping on a conflict. Resolving a conflict can
+1. The rebase hit no conflict, even one you resolved yourself. Resolving one can
    change a commit, or drop one with `git rebase --skip`.
 2. `git range-diff <old-base>..<old-head> <new-base>..<new-head>` marks every
-   commit `=` or `<`, with no `!` and no `>`. Without a conflict stop, a `<` is a
+   commit `=` or `<`, with no `!` and no `>`. Without a conflict, a `<` is a
    commit the base already contained.
 3. None of the base's new commits touches a file the PR changes. This prints
    nothing (the PR's side is the new range, so a dropped commit's files don't

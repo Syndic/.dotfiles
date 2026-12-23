@@ -36,7 +36,8 @@ unchanged.
   fixes.
 - **`update-pr-base`**: rebases the current branch onto its PR's base branch (falling back to
   the repo's default branch, or a base you pass), checks that commits are still signed, then
-  force-pushes with lease. It never merges, and stops for the user on any conflict.
+  force-pushes with lease. It never merges, and stops for the user on any conflict it can't
+  resolve by keeping both sides' changes.
 - **`wrap-up`**: run in a session whose work is done, before archiving it. It checks for loose
   ends: unpushed work, an open PR or issue, sessions it started that are still busy, and
   follow-ups only the conversation knows about. If it finds any, it reports them and leaves the
