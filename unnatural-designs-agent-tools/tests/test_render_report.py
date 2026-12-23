@@ -145,11 +145,20 @@ def test_each_file_folds_and_can_be_marked_viewed() -> None:
             'data-position="1">' in html)
 
 
-def test_files_start_in_the_suggested_order_and_keep_their_place_in_the_diff() -> None:
+def test_github_order_puts_folders_before_files_at_each_level() -> None:
+    paths = ["CLAUDE.md", "roles/a/x.yml", "tools/README.md", "tools/scripts/b.py",
+             "tools/skills/z/SKILL.md", "tools/tests/c.py"]
+    ordered = sorted((rr.FileDiff(path, 1, 0) for path in paths), key=rr.github_order)
+    assert [diff.path for diff in ordered] == [
+        "roles/a/x.yml", "tools/scripts/b.py", "tools/skills/z/SKILL.md", "tools/tests/c.py",
+        "tools/README.md", "CLAUDE.md"]
+
+
+def test_files_start_in_the_suggested_order_and_keep_their_place_in_github() -> None:
     state = bare() | {"files": [{"path": "z.py", "what": "x", "why": "y"}]}
-    html = page(state, diffs=[rr.FileDiff("a.py", 1, 0), rr.FileDiff("z.py", 1, 0)])
+    html = page(state, diffs=[rr.FileDiff(path, 1, 0) for path in ("a.py", "b/c.py", "z.py")])
     assert re.findall(r'data-path="([^"]+)".*?data-position="(\d)"', html) == [
-        ("z.py", "1"), ("a.py", "0")]
+        ("z.py", "2"), ("b/c.py", "0"), ("a.py", "1")]
 
 
 def test_every_sort_option_has_a_comparison_in_the_script() -> None:

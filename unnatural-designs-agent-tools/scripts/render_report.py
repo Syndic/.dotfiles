@@ -233,8 +233,17 @@ def counts(added: int | None, deleted: int | None) -> str:
     return f"<span class=counts><b class=add>+{added}</b> <b class=del>−{deleted}</b></span>"
 
 
+def github_order(diff: FileDiff) -> list[tuple[bool, str]]:
+    """Sort key for the order of GitHub's changes view: folders before files at each level.
+
+    Its signed-out `/files` page and git list plain path order instead.
+    """
+    *folders, name = diff.path.split("/")
+    return [*((False, folder) for folder in folders), (True, name)]
+
+
 def render_file(diff: FileDiff, position: int, note: dict, pr_url: str) -> str:
-    """One file. `position` is its place in the diff, which is GitHub's order."""
+    """One file. `position` is its place in GitHub's order."""
     folder, _, name = diff.path.rpartition("/")
     folder_line = f"<span class=folder>{html.escape(folder)}/</span>" if folder else ""
     # The box sits outside <summary>, where a tap on it could also toggle the fold.
@@ -406,7 +415,8 @@ def render(number: int, state: dict, diffs: list[FileDiff], head: str, now: date
     pr_url = f"https://github.com/{repo}/pull/{number}"
     notes = {note["path"]: note for note in state.get("files", [])}
     order = {path: index for index, path in enumerate(notes)}
-    placed = sorted(enumerate(diffs), key=lambda item: order.get(item[1].path, len(order)))
+    placed = sorted(enumerate(sorted(diffs, key=github_order)),
+                    key=lambda item: order.get(item[1].path, len(order)))
     verdicts = "".join(
         f"<dt>{text(r['name'])}</dt><dd>{text(r['verdict'])}"
         + (f" at <code>{html.escape(r['head'][:7])}</code>" if r.get("head") else "") + "</dd>"
