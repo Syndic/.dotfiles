@@ -28,7 +28,7 @@ for code; every value is escaped.
                      was read (`date -Iseconds`), `required` is the output of
                      `gh pr checks <n> --required --json name,bucket` (`[]` if it
                      reports none, as just after a push), `notes` is a list of text
-    files            [{"path", "what", "why", "careful"}], in the order to show them;
+    files            [{"path", "what", "why", "careful"}], in the order to read them;
                      `careful` is a list of the parts worth a careful look
     findings         [{"reviewer", "finding", "outcome", "detail"}]
     review_notes     list of text, e.g. an unresolved thread that isn't a reviewer's
@@ -233,12 +233,14 @@ def counts(added: int | None, deleted: int | None) -> str:
     return f"<span class=counts><b class=add>+{added}</b> <b class=del>−{deleted}</b></span>"
 
 
-def render_file(diff: FileDiff, note: dict, pr_url: str) -> str:
+def render_file(diff: FileDiff, position: int, note: dict, pr_url: str) -> str:
+    """One file. `position` is its place in the diff, which is GitHub's order."""
     folder, _, name = diff.path.rpartition("/")
     folder_line = f"<span class=folder>{html.escape(folder)}/</span>" if folder else ""
     # The box sits outside <summary>, where a tap on it could also toggle the fold.
     head = (f'<article data-path="{html.escape(diff.path)}" data-blob="{diff.blob}" '
-            f'data-added="{diff.added or 0}" data-deleted="{diff.deleted or 0}">'
+            f'data-added="{diff.added or 0}" data-deleted="{diff.deleted or 0}" '
+            f'data-position="{position}">'
             "<label class=viewed><input type=checkbox> Viewed</label>"
             f"<details open><summary>{folder_line}<span class=name>{html.escape(name)}</span> "
             f"{counts(diff.added, diff.deleted)}"
@@ -298,6 +300,9 @@ code{font:.9em ui-monospace,Menlo,monospace}
 dl{display:grid;grid-template-columns:max-content 1fr;gap:4px 16px;margin:0}
 dt,.dim,.folder{color:var(--dim)}dd{margin:0}
 .final{background:var(--mark);padding:8px 12px}
+.sort{display:flex;align-items:center;gap:8px;margin:4px 0}
+select{font:inherit;color:inherit;background:var(--bg);border:1px solid var(--dim);
+border-radius:6px;min-height:44px;padding:0 8px}
 .progress{position:sticky;top:0;z-index:1;display:flex;flex-wrap:wrap;gap:2px 16px;
 justify-content:space-between;background:var(--bg);padding:8px 0;
 border-bottom:1px solid var(--line);font-variant-numeric:tabular-nums}
@@ -321,13 +326,18 @@ min-height:44px;padding-left:12px;font-size:14px;cursor:pointer}
 .careful{background:var(--mark);padding:8px 12px;margin-top:6px}
 """
 
-# Storage can be missing or throw in the artifact viewer; the boxes still work without it.
+# Storage can be missing or throw in the artifact viewer; the controls still work without it.
 SCRIPT = """
 {
-const key = 'viewed:' + document.querySelector('header a').textContent;
+const pr = document.querySelector('header a').textContent;
+const load = name => {
+  try { return JSON.parse(localStorage.getItem(`${name}:${pr}`)); } catch { return null; }
+};
+const save = (name, value) => {
+  try { localStorage.setItem(`${name}:${pr}`, JSON.stringify(value)); } catch {}
+};
 const articles = [...document.querySelectorAll('article')];
-let viewed = {};
-try { viewed = JSON.parse(localStorage.getItem(key)) || {}; } catch {}
+const viewed = load('viewed') || {};
 const sum = (list, side) => list.reduce((n, a) => n + Number(a.dataset[side]), 0);
 const lines = list => sum(list, 'added') + sum(list, 'deleted');
 const show = () => {
@@ -357,12 +367,32 @@ for (const article of articles) {
     changed.hidden = true;
     mark();
     show();
-    try { localStorage.setItem(key, JSON.stringify(viewed)); } catch {}
+    save('viewed', viewed);
   });
 }
-if (articles.length) show();
+const compare = {
+  suggested: () => 0,
+  github: (a, b) => a.dataset.position - b.dataset.position,
+  smallest: (a, b) => lines([a]) - lines([b]),
+  largest: (a, b) => lines([b]) - lines([a]),
+};
+if (articles.length) {
+  const order = document.querySelector('.sort select');
+  const sort = () => articles[0].parentNode.append(...articles.toSorted(compare[order.value]));
+  const saved = load('sort');
+  order.value = saved in compare ? saved : 'suggested';
+  order.addEventListener('change', () => { sort(); save('sort', order.value); });
+  sort();
+  show();
+}
 }
 """
+
+
+SORT = """<label class=sort>Sort by <select>
+<option value=suggested>Suggested order</option><option value=github>GitHub's order</option>
+<option value=smallest>Smallest first</option><option value=largest>Largest first</option>
+</select></label>"""
 
 
 def render(number: int, state: dict, diffs: list[FileDiff], head: str, now: datetime) -> str:
@@ -371,7 +401,7 @@ def render(number: int, state: dict, diffs: list[FileDiff], head: str, now: date
     pr_url = f"https://github.com/{repo}/pull/{number}"
     notes = {note["path"]: note for note in state.get("files", [])}
     order = {path: index for index, path in enumerate(notes)}
-    diffs = sorted(diffs, key=lambda diff: order.get(diff.path, len(order)))
+    placed = sorted(enumerate(diffs), key=lambda item: order.get(item[1].path, len(order)))
     verdicts = "".join(
         f"<dt>{text(r['name'])}</dt><dd>{text(r['verdict'])}"
         + (f" at <code>{html.escape(r['head'][:7])}</code>" if r.get("head") else "") + "</dd>"
@@ -380,9 +410,10 @@ def render(number: int, state: dict, diffs: list[FileDiff], head: str, now: date
              "change again.</p>" if state.get("final") else "")
     added, deleted = sum(d.added or 0 for d in diffs), sum(d.deleted or 0 for d in diffs)
     total = counts(added, deleted)
-    files = "".join(render_file(diff, notes.get(diff.path, {}), pr_url) for diff in diffs)
+    files = "".join(render_file(diff, position, notes.get(diff.path, {}), pr_url)
+                    for position, diff in placed)
     if diffs:
-        files = (f"<div class=progress><span><span id=count>0</span> of {len(diffs)} "
+        files = (f"{SORT}<div class=progress><span><span id=count>0</span> of {len(diffs)} "
                  f"files viewed</span><span><b class=add>+<span id=added>{added}</span></b> "
                  f"<b class=del>−<span id=deleted>{deleted}</span></b> lines left</span>"
                  # Only binary files and pure renames leave no lines to count.

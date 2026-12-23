@@ -2,6 +2,7 @@
 
 import copy
 import json
+import re
 import subprocess
 import sys
 import time
@@ -138,9 +139,24 @@ def test_file_notes_counts_and_careful_parts_are_shown() -> None:
 def test_each_file_folds_and_can_be_marked_viewed() -> None:
     html = page(diffs=[rr.FileDiff("a&b.py", 1, 0, blob="f00d"), rr.FileDiff("gone.py", 0, 9)])
     assert html.count("<details open><summary>") == html.count("<input type=checkbox>") == 2
-    assert ('<article data-path="a&amp;b.py" data-blob="f00d" data-added="1" data-deleted="0">'
-            in html)
-    assert '<article data-path="gone.py" data-blob="" data-added="0" data-deleted="9">' in html
+    assert ('<article data-path="a&amp;b.py" data-blob="f00d" data-added="1" data-deleted="0" '
+            'data-position="0">' in html)
+    assert ('<article data-path="gone.py" data-blob="" data-added="0" data-deleted="9" '
+            'data-position="1">' in html)
+
+
+def test_files_start_in_the_suggested_order_and_keep_their_place_in_the_diff() -> None:
+    state = bare() | {"files": [{"path": "z.py", "what": "x", "why": "y"}]}
+    html = page(state, diffs=[rr.FileDiff("a.py", 1, 0), rr.FileDiff("z.py", 1, 0)])
+    assert re.findall(r'data-path="([^"]+)".*?data-position="(\d)"', html) == [
+        ("z.py", "1"), ("a.py", "0")]
+
+
+def test_every_sort_option_has_a_comparison_in_the_script() -> None:
+    options = re.findall(r"<option value=(\w+)>", page(diffs=[rr.FileDiff("a.py", 1, 0)]))
+    assert options == re.findall(r"^  (\w+): \(.*\) => ", rr.SCRIPT, re.MULTILINE)
+    assert options[0] == "suggested"
+    assert "<select>" not in page(diffs=[])
 
 
 def test_progress_starts_with_every_file_and_line_left() -> None:
