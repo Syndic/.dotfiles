@@ -812,6 +812,19 @@ def test_renovate_carves_pre_1_0_minors_out_of_the_batch() -> None:
         assert not regex.search(version), f"{pattern} wrongly matches {version}"
 
 
+def test_renovate_carves_ansible_core_minors_out_of_the_batch() -> None:
+    """ansible-core's 2.X.0 is its major release; see CLAUDE.md
+    "Dependency updates"."""
+    rules = _renovate_config()["packageRules"]
+    assert len([r for r in rules if "ansible-core" in r.get("matchPackageNames", [])]) == 1
+
+    dep = {"depName": "ansible-core", "packageName": "ansible-core", "currentValue": "==2.22.1"}
+    groups = {"minor": "ansible-core release", "patch": _CATCH_ALL_GROUP, "major": None}
+    for update_type, group in groups.items():
+        placed = _renovate_group_for(rules, {**dep, "updateType": update_type})
+        assert placed == (True, group), f"{update_type}: {placed}"
+
+
 def test_precommit_hooks_run_the_pinned_venv_tools() -> None:
     """A remote `repo:` + `rev:` hook builds its own env, pinned apart from
     pyproject.toml's groups (and with ansible-core unpinned), so local and CI
