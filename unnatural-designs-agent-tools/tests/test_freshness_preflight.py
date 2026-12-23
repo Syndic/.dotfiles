@@ -182,8 +182,9 @@ def test_plugin_checkout_at_the_default_branch_is_ok(plugin: Path) -> None:
 
 def assert_the_user_pulls(check: fp.Check) -> None:
     assert (check.status, check.owner) == (fp.STALE, fp.USER)
-    assert check.action.startswith("stop; the user runs")
-    assert "pull --ff-only" in check.action and "a new session" in check.action
+    assert check.action.startswith("stop; the user runs `git -C ")
+    # Nothing after the pull: what follows it is the skills' call, and differs by role.
+    assert check.action.endswith(" pull --ff-only --no-autostash`")
 
 
 def test_plugin_main_worktree_only_behind_is_fast_forwarded_by_the_implementer(
