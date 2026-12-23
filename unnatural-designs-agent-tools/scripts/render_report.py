@@ -9,10 +9,8 @@ writes `pr-<n>.html` beside it, taking the files and their line counts from
 for rendering after a merge. Adds that folder to the repo's `info/exclude` unless
 git already ignores it. Never writes the state file.
 
-Each file on the page folds, and has a "Viewed" box that folds it and counts towards
-the progress shown above the files. The marks live in the reader's browser, so they
-survive a republish but don't reach another device. Each is tied to the file's
-content, so a file that changes afterwards is unviewed again.
+The plugin README's "The review report" says how the page's folds and "Viewed" marks
+behave.
 
 Prints JSON: `page` (the path to publish), `title` (the artifact's title) and
 `warnings` (files with no note, notes for files no longer in the diff). A state file
@@ -330,8 +328,7 @@ let viewed = {};
 try { viewed = JSON.parse(localStorage.getItem(key)) || {}; } catch {}
 const show = () => {
   const done = articles.filter(a => a.querySelector('input').checked).length;
-  document.querySelector('.progress span').textContent =
-    `${done} of ${articles.length} files viewed`;
+  document.querySelector('#count').textContent = done;
   document.querySelector('progress').value = done;
 };
 for (const article of articles) {
@@ -375,7 +372,8 @@ def render(number: int, state: dict, diffs: list[FileDiff], head: str, now: date
     total = counts(sum(d.added or 0 for d in diffs), sum(d.deleted or 0 for d in diffs))
     files = "".join(render_file(diff, notes.get(diff.path, {}), pr_url) for diff in diffs)
     if diffs:
-        files = (f"<div class=progress><span>0 of {len(diffs)} files viewed</span>"
+        files = (f"<div class=progress><span><span id=count>0</span> of {len(diffs)} "
+                 "files viewed</span>"
                  f'<progress max="{len(diffs)}" value="0" aria-label="Files viewed"></progress>'
                  f"</div>{files}")
     rebases = state.get("skipped_rebases", [])

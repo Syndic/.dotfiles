@@ -140,7 +140,7 @@ def test_each_file_folds_and_can_be_marked_viewed() -> None:
     assert html.count("<details open><summary>") == html.count("<input type=checkbox>") == 2
     assert '<article data-path="a&amp;b.py" data-blob="f00d">' in html
     assert '<article data-path="gone.py" data-blob="">' in html
-    assert "<span>0 of 2 files viewed</span>" in html
+    assert "<span id=count>0</span> of 2 files viewed</span>" in html
     assert '<progress max="2" value="0"' in html
     assert "files viewed</span>" not in page(diffs=[])
 
