@@ -12,6 +12,7 @@ from collections import deque
 from typing import Callable, Deque, Dict, List, Optional, Set, Tuple
 
 from ansible.module_utils.basic import AnsibleModule
+from ansible.module_utils.brewfile import parse_brewfile
 
 DOCUMENTATION = r"""
 module: trust_brewfile_entries
@@ -34,8 +35,6 @@ trusted:
   elements: dict
 """
 
-TAP_LINE = re.compile(r'^\s*tap\s+"(?P<tap>[^"]+)"(?:\s*,\s*"(?P<remote>[^"]+)")?')
-ENTRY_LINE = re.compile(r'^\s*(?P<kind>brew|cask)\s+"(?P<name>[^"/]+/[^"/]+/[^"]+)"')
 QUALIFIED = re.compile(r"^[^/\s]+/[^/\s]+/[^/\s]+$")
 # A cask's dependencies can be formulae or casks; `brew` resolves which.
 ANY = "any"
@@ -72,14 +71,11 @@ def trust_brewfile(text: str, brew: Brew) -> Dict[str, list]:
         tapped.append(tap)
 
     queue: Deque[Tuple[str, str]] = deque()
-    for line in text.splitlines():
-        tap = TAP_LINE.match(line)
-        if tap:
-            ensure_tapped(tap["tap"], tap["remote"])
-            continue
-        entry = ENTRY_LINE.match(line)
-        if entry and not is_official(entry["name"]):
-            queue.append(("formula" if entry["kind"] == "brew" else "cask", entry["name"]))
+    for entry in parse_brewfile(text):
+        if entry.kind == "tap":
+            ensure_tapped(entry.name, entry.remote)
+        elif QUALIFIED.match(entry.name) and not is_official(entry.name):
+            queue.append((entry.kind, entry.name))
 
     # Keyed by kind too: a formula and a cask can share a token in one tap.
     seen: Set[Tuple[str, str]] = set()

@@ -245,7 +245,8 @@ exist here, and nothing else has it. Logic goes instead:
 
 - **Bootstrap and uninstall code in the baseline environment:** stdlib-only,
   3.9-compatible Python, tested in the baseline run.
-- **Role logic:** Ansible tasks, or a module in the role's `library/`.
+- **Role logic:** Ansible tasks, or a module in the role's `library/` (code its
+  modules share goes in `module_utils/`).
 - **Dev tooling:** Python, or a `tests/run` subcommand.
 
 Acceptable shell: an argv `command` task, a `subprocess` argv list without
@@ -568,12 +569,19 @@ split is still the load-bearing one; `_dotfiles_common.py` only spans Python.
 
 ### `changed_when` on uninstall tasks
 
-Mirror the install side. The homebrew install task keys `changed_when` off
-`'Installing'` / `'Upgrading'` appearing in the `brew bundle` stdout; the
-uninstall task keys off `'Uninstalling'` in the `brew uninstall` stdout.
-`changed_when: true` was a real bug here — the task is idempotent
-(re-running finds nothing and `|| true` swallows the error), so reporting
-CHANGED forever defeats Ansible's idempotency reporting.
+An uninstall task reports CHANGED only when it removed something, so a re-run
+on a clean machine reports ok. The homebrew role's `uninstall_brewfile_entries`
+module gets this by comparing what `brew list` shows before and after
+`brew uninstall`, and returns the difference as `removed`. It doesn't go by
+`brew uninstall`'s exit code, which is non-zero whenever a Brewfile entry
+wasn't installed. An entry that is still installed afterwards (pinned, say) is
+a warning, not a failure: a failed playbook would stop `uninstall.py` before
+its remaining steps.
+
+Both of the role's modules read Brewfiles through
+`roles/homebrew/module_utils/brewfile.py`, which Ansible exposes as
+`ansible.module_utils.brewfile`; the tooling tests get the same import path from
+`tests/python/tooling/homebrew_modules.py`.
 
 ## Output buffering
 
@@ -858,7 +866,7 @@ installed a current Python. So pytest runs twice, split by directory:
   `tests/python/baseline/conftest.py` fails the run on any other interpreter,
   so the baseline tests can't pass on the tooling Python by mistake.
 - **Tooling run** — `tests/python/tooling/`: `tests/run`, CI/Renovate/config
-  layout, role-file shape checks, role `library/` modules,
+  layout, role-file shape checks, role `library/` modules and `module_utils/`,
   `.devcontainer/regenerate_devcontainer_lock.py`, `tools/warn_unless_ci.py`,
   `tools/changed_paths_gate.py`, and `roles/homebrew/molecule/image_tag.py`.
   Role modules run under Ansible's interpreter (on a host, the Python of
@@ -962,7 +970,9 @@ What each scenario covers:
   Linuxbrew with no network. `verify.yml` asserts the trust store holds
   exactly those three entries and no tap. It runs with
   `HOMEBREW_NO_AUTO_UPDATE` (production updates in `phase2.py` first), so it
-  needs the image's Homebrew to have `brew trust`.
+  needs the image's Homebrew to have `brew trust`. `verify.yml` ends by running
+  the role's uninstall path twice against real `brew`: the first run must
+  remove every fixture package, the second must report no change.
 - **`gates/`** — two converges in one play file against a single
   container. First play (`homebrew_upgrade_outdated: true`, default)
   asserts the install task is gated off (image satisfies the Brewfile)
@@ -1073,7 +1083,9 @@ automated check:
 - Package-removal Ansible tasks (`roles/{apt,flatpak,homebrew}/tasks/uninstall.yml`)
   and the `--homebrew` / `--ansible` shell-outs in `uninstall.py` are
   exercised end-to-end on Linux by `tests/e2e-roundtrip-linux.sh`
-  (`--all` teardown), but not at the unit level. The
+  (`--all` teardown), which doesn't assert which packages went. Only homebrew's
+  removal is also covered on its own, by its module's unit tests and the
+  `multi_layer` scenario. The
   symlink/backup-restore core and the action planner *are* unit-tested.
   macOS-side equivalents are untested.
 - macOS round-trip (install ↔ uninstall). The Linux round-trip harness

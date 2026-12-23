@@ -9,7 +9,8 @@
 # `item.item` must resolve to the path string, not the stat dict. If
 # that breaks, either the install task errors at Jinja-render time or
 # the wrong file gets installed — either way the per-layer assertions
-# in verify.yml fail.
+# in verify.yml fail. verify.yml then runs the role's uninstall path over
+# the same layers.
 
 driver:
   name: docker
