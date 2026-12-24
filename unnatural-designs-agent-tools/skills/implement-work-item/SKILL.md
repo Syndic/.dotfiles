@@ -272,7 +272,7 @@ first time: before that, read every **Yes** as **No**.
 | **A message from the user** | Act on it, and relay any decision or new requirement in it to both reviewers quoting their words, so neither flags it as a misreading. A `/update-pr-base` they ran here isn't relayed as such: handle it as [A rebase](#a-rebase) says. | Message if there's something to relay, otherwise Wait | Yes, if it changed the PR or a finding's outcome |
 | **A review comment from the user on the PR**: its thread is in neither reviewer's list of thread ids | Handle it like a message from the user, and reply on the thread: see [The user's PR review comment](#the-users-pr-review-comment). | As **A message from the user** | As **A message from the user** |
 | **A comment the user sent to Claude from the report** | Read its thread (`read_comments`) and handle it like a message from the user, then reply in that thread (`reply_comment`) with what you did. | As **A message from the user** | As **A message from the user** |
-| **The PR merged or closed.** The CI monitor doesn't report this: the user says so, or you see it while handling something else | Set `final` in the report's state file. Tell the user the PR's state, and that `/wrap-up` in this session deletes the report. The loop is over. | Wait | Yes, marked final |
+| **The PR merged or closed.** The CI monitor doesn't report this: the user says so, or you see it while handling something else | Tell the user the PR's state, and that `/wrap-up` in this session deletes the report. The loop is over. | Wait | No |
 
 **Escalate to the user** — stop iterating, present both positions side by side
 with each session's reasoning, and wait — when, for either reviewer's findings:

@@ -89,7 +89,7 @@ def test_every_value_is_escaped() -> None:
                     for k, v in value.items()}
         return [poison(v) for v in value] if isinstance(value, list) else evil
 
-    state = poison(copy.deepcopy(STATE)) | {"final": evil}
+    state = poison(copy.deepcopy(STATE))
     html = page(state, [rr.FileDiff(f"{evil}/{evil}", 1, 1, old_path=evil),
                         rr.FileDiff(evil, 1, 1)])
     assert evil not in html
@@ -106,7 +106,6 @@ def test_empty_sections_render_cleanly() -> None:
     assert html.count("<p class=dim>None.</p>") == 4  # files, review outcome, CI, not verified
     assert "<ul></ul>" not in html
     assert "Rebases not sent" not in html
-    assert "Final." not in html
     assert "Not checked yet" in html
 
 
@@ -191,10 +190,6 @@ def test_blobs_come_from_the_tree_and_a_deleted_file_has_none() -> None:
     diffs = [rr.FileDiff("src/a b.py", 1, 0), rr.FileDiff("gone.py", 0, 9)]
     rr.add_blobs(diffs, "100644 blob f00d\tsrc/a b.py\x00100644 blob beef\tother.py\0")
     assert [diff.blob for diff in diffs] == ["f00d", ""]
-
-
-def test_final_marks_the_report() -> None:
-    assert "The PR is merged" in page(STATE | {"final": "merged"})
 
 
 def test_numstat_handles_renames_binaries_and_odd_names() -> None:
@@ -309,31 +304,13 @@ def test_command_leaves_exclude_alone_when_the_repo_already_ignores_the_folder(
     assert (exclude.read_text() if exclude.exists() else None) == before
 
 
-@pytest.mark.parametrize("merge", [["--no-ff"], ["--ff-only"]])
-def test_the_diff_survives_the_merge(worktree: Path, merge: list[str]) -> None:
+def test_the_diff_leaves_out_what_the_base_gained(worktree: Path) -> None:
     write_state(worktree, STATE)
-    before = json.loads(run_script().stdout)
-    main = worktree.parent / "main"
-    git(main, "merge", "-q", *merge, "work")
-    git(main, "update-ref", "refs/remotes/origin/main", "HEAD")
-    write_state(worktree, STATE | {"final": "merged"})
-    after = json.loads(run_script().stdout)
-    assert after == before
-    html = Path(after["page"]).read_text(encoding="utf-8")
-    assert "<span class=name>é.txt</span>" in html
-    assert "<h2>Files (1)" in html
-
-
-def test_the_diff_follows_a_rebase(worktree: Path) -> None:
-    """The saved base is only for after a merge: a rebase must replace it."""
-    write_state(worktree, STATE)
-    assert run_script().returncode == 0
     main = worktree.parent / "main"
     (main / "other.txt").write_text("base work\n")
     git(main, "add", ".")
     git(main, "commit", "-qm", "base work")
     git(main, "update-ref", "refs/remotes/origin/main", "HEAD")
-    git(worktree, "rebase", "-q", "origin/main")
     html = Path(json.loads(run_script().stdout)["page"]).read_text(encoding="utf-8")
     assert "<h2>Files (1)" in html
 

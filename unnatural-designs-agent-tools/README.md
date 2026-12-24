@@ -188,9 +188,9 @@ them, but a file that changes afterwards becomes unviewed again.
   carries only a headline, the link and anything the user has to decide. If it can't
   publish, the report's contents are the chat message instead.
 - **Updated in place** whenever the PR or its review state changes, until the PR merges or
-  closes; the last update marks it final. The **Republish?** column of `implement-work-item`'s
-  event table names each point. The app doesn't wake the implementer when CI passes, so the
-  report gives the time CI was checked.
+  closes. The **Republish?** column of `implement-work-item`'s event table names each point.
+  The app doesn't wake the implementer when CI passes, so the report gives the time CI was
+  checked.
 - **Commented on** by the user: a comment sent to Claude from the report reaches the
   implementer, which handles it like a message typed in its session and replies in the thread.
 - **Deleted** by `wrap-up`, in the same session once the PR has merged or closed, or from a

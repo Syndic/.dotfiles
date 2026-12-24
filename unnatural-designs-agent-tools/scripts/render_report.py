@@ -5,8 +5,7 @@
 
 Reads `.implement-work-item/pr-<n>.json` at the root of the current worktree and
 writes `pr-<n>.html` beside it, taking the files and their line counts from
-`git diff` against the PR's base. Saves the commit it diffed from as `pr-<n>.base`,
-for rendering after a merge. Adds that folder to the repo's `info/exclude` unless
+`git diff` against the PR's base. Adds that folder to the repo's `info/exclude` unless
 git already ignores it. Never writes the state file.
 
 The plugin README's "The review report" says how the page's folds and "Viewed" marks
@@ -34,7 +33,6 @@ for code; every value is escaped.
     review_notes     list of text, e.g. an unresolved thread that isn't a reviewer's
     not_verified     list of text
     skipped_rebases  list of text
-    final            "merged" or "closed", once the PR is
     artifact         {"slug", "version"} of the published report; not rendered
 
 Standard library only, because it runs on the host.
@@ -65,7 +63,6 @@ SHAPE = {
     "review_notes": [str],
     "not_verified": [str],
     "skipped_rebases": [str],
-    "final": str,
     "artifact": {"slug!": str, "version!": str},
 }
 # `gh pr checks` buckets, in the order the summary lists them.
@@ -117,19 +114,6 @@ def add_blobs(diffs: list[FileDiff], tree: str) -> None:
     blobs = {path: info.split()[2] for info, path in entries}
     for diff in diffs:
         diff.blob = blobs.get(diff.path, "")
-
-
-def diff_base(root: Path, base: str, head: str, saved: Path) -> str:
-    """The commit the PR's diff starts from, saved to `saved` while it can be computed.
-
-    Once a merge commit or a fast-forward puts `head` on the base branch, their merge
-    base is `head` itself and the diff would be empty, so the saved one is used.
-    """
-    start = git(root, "merge-base", f"origin/{base}", head).strip()
-    if start == head and saved.exists():
-        return saved.read_text().strip()
-    saved.write_text(f"{start}\n")
-    return start
 
 
 def ensure_ignored(root: Path) -> None:
@@ -308,7 +292,6 @@ p,li,dd,h1,.folder,.name{overflow-wrap:anywhere}
 code{font:.9em ui-monospace,Menlo,monospace}
 dl{display:grid;grid-template-columns:max-content 1fr;gap:4px 16px;margin:0}
 dt,.dim,.folder{color:var(--dim)}dd{margin:0}
-.final{background:var(--mark);padding:8px 12px}
 select{font:inherit;color:inherit;background:var(--bg);border:1px solid var(--dim);
 border-radius:6px;min-height:36px;padding:0 8px}
 .progress{position:sticky;top:0;z-index:1;display:flex;flex-wrap:wrap;gap:4px 16px;
@@ -421,8 +404,6 @@ def render(number: int, state: dict, diffs: list[FileDiff], head: str, now: date
         f"<dt>{text(r['name'])}</dt><dd>{text(r['verdict'])}"
         + (f" at <code>{html.escape(r['head'][:7])}</code>" if r.get("head") else "") + "</dd>"
         for r in state.get("reviewers", []))
-    final = (f"<p class=final><b>Final.</b> The PR is {text(state['final'])}; this report won't "
-             "change again.</p>" if state.get("final") else "")
     added, deleted = sum(d.added or 0 for d in diffs), sum(d.deleted or 0 for d in diffs)
     total = counts(added, deleted)
     files = "".join(render_file(diff, position, notes.get(diff.path, {}), pr_url)
@@ -443,7 +424,7 @@ file and why, what the reviewers found, CI, and what wasn't verified. Read it be
 folding each file as you mark it viewed.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <style>{STYLE}</style></head><body><main>
-<header><a href="{pr_url}">{html.escape(repo)}#{number}</a><h1>{text(state['title'])}</h1>{final}
+<header><a href="{pr_url}">{html.escape(repo)}#{number}</a><h1>{text(state['title'])}</h1>
 <dl><dt>Head</dt><dd><code>{html.escape(head[:7])}</code></dd>
 <dt>Report updated</dt><dd>{when(now)}</dd>{verdicts}
 <dt>Required CI</dt><dd>{ci_summary(ci)}</dd></dl></header>
@@ -478,7 +459,7 @@ def main() -> int:
         state_file = root / FOLDER / f"pr-{number}.json"
         state = load_state(state_file)
         head = git(root, "rev-parse", "HEAD").strip()
-        start = diff_base(root, state["base"], head, state_file.with_suffix(".base"))
+        start = git(root, "merge-base", f"origin/{state['base']}", head).strip()
         diffs = parse_numstat(git(root, "diff", "--numstat", "-z", "-M", start, head))
         add_blobs(diffs, git(root, "ls-tree", "-r", "-z", head))
         page = render(number, state, diffs, head, datetime.now())
