@@ -8,6 +8,9 @@ ids that are still present and actionable; see the plugin README ("dev-cleanup
 design") for what an id pins. `--folder` limits either command to one checkout that
 is still in use. Standard library only, because it runs on the host.
 """
+# worktree_hook.py imports this file, possibly under macOS's own python3 (3.9).
+from __future__ import annotations
+
 import argparse
 import calendar
 import hashlib
@@ -1184,6 +1187,32 @@ def detach_and_delete_branch(worktree: str, repo: str, branch: str, tip: str) ->
     return False, msg if back.ok else f"{msg}; the worktree is left detached: {back.err.strip()}"
 
 
+def remove_worktree(repo: str, path: str) -> tuple[bool, str]:
+    # No --force: git itself refuses a dirty or locked worktree, with untracked files
+    # counted whatever the repo's config says.
+    res = git(repo, "-c", "status.showUntrackedFiles=all", "worktree", "remove", path)
+    if res.ok:
+        return True, "removed worktree"
+    err = res.err.strip()
+    registered = worktree_registered(repo, path)
+    if registered is None:
+        return False, (f"git worktree remove failed ({err}), and the worktree list "
+                       "can't be read to tell whether it was unregistered")
+    if registered:
+        return False, err
+    # git checked and unregistered it, then hit something it couldn't delete.
+    blocked = make_removable(path)
+    if blocked is None:
+        try:
+            shutil.rmtree(path)
+        except OSError as exc:
+            blocked = str(exc)
+    if blocked:
+        return False, (f"git unregistered the worktree but left files ({err}); "
+                       f"deleting them failed: {blocked}")
+    return True, "removed worktree (deleted files git couldn't)"
+
+
 def apply_item(ctx: Context, item: dict[str, object]) -> tuple[bool, str]:
     kind, details = item["kind"], item["details"]
     assert isinstance(details, dict)
@@ -1215,29 +1244,10 @@ def apply_item(ctx: Context, item: dict[str, object]) -> tuple[bool, str]:
             return failed("could not read worktree status")
         if dirty:
             return failed("worktree has uncommitted changes")
-        # No --force: git itself refuses a dirty or locked worktree, with untracked files
-        # counted whatever the repo's config says.
-        res = git(repo, "-c", "status.showUntrackedFiles=all", "worktree", "remove", path)
-        parts = ["removed worktree"]
-        if not res.ok:
-            err = res.err.strip()
-            registered = worktree_registered(repo, path)
-            if registered is None:
-                return failed(f"git worktree remove failed ({err}), and the worktree list "
-                              "can't be read to tell whether it was unregistered")
-            if registered:
-                return failed(err)
-            # git checked and unregistered it, then hit something it couldn't delete.
-            blocked = make_removable(path)
-            if blocked is None:
-                try:
-                    shutil.rmtree(path)
-                except OSError as exc:
-                    blocked = str(exc)
-            if blocked:
-                return failed(f"git unregistered the worktree but left files ({err}); "
-                              f"deleting them failed: {blocked}")
-            parts = ["removed worktree (deleted files git couldn't)"]
+        ok, msg = remove_worktree(repo, path)
+        if not ok:
+            return failed(msg)
+        parts = [msg]
         for cid in containers:
             rm = ctx.docker.command("rm", "-v", cid)
             parts.append(f"removed devcontainer {cid}" if rm.ok

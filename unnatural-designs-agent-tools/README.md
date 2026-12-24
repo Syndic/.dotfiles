@@ -8,7 +8,8 @@ unchanged.
 |------|--------------|
 | `.claude-plugin/` | `marketplace.json` (one entry, `source: "./"`) and `plugin.json`. |
 | `skills/` | One directory per skill; each runs as `/unnatural-designs-agent-tools:<name>`. |
-| `scripts/` | Helpers the skills run, as `${CLAUDE_PLUGIN_ROOT}/scripts/...`. |
+| `hooks/` | `hooks.json`: the worktree hooks (see "Worktree location"). |
+| `scripts/` | Helpers the skills and hooks run, as `${CLAUDE_PLUGIN_ROOT}/scripts/...`. |
 | `tests/` | pytest suites for `scripts/`. |
 
 ## Skills
@@ -47,7 +48,7 @@ unchanged.
   its review report (see "The review report"). Either way it fast-forwards the repo's main
   worktree and offers to delete review reports that other sessions left behind.
 - **`dev-cleanup`**: reaps what archived sessions leave behind, across the whole machine. It
-  has no hooks or schedules.
+  runs only when asked, with no hook or schedule.
 
 `wrap-up` and `dev-cleanup` split the same job by time. `wrap-up` handles one session that is
 still open, so it can use the conversation and the app's session tools. `dev-cleanup` handles
@@ -111,10 +112,8 @@ and both reviewers' verdicts coming back; Round 1 is the reviewers' first pass.
 - **Isolation.** `/simplify` always applies its fixes, so it runs in a throwaway worktree.
   The cleanup reviewer adds it itself, with `git worktree add --detach` at the PR head, at
   `~/Work/worktrees/<repo>/agent-cleanup-<pr>`, where `<repo>` is the main checkout's base
-  name. Claude Code's own worktree isolation (the `Agent` tool's `isolation: "worktree"`, and
-  `EnterWorktree` creating a worktree) puts worktrees under the main checkout's
-  `.claude/worktrees`, which is ruled out: repo-wide tools would see such a worktree as part of
-  the main checkout's state. That directory is kept locked (`root`, mode `000`) to enforce it.
+  name. It doesn't use Claude Code's own worktree isolation, which starts from the default
+  branch (see "Worktree location") rather than the PR head, and leaves a branch behind.
   `EnterWorktree` can also enter an outside worktree, but it asks the user to approve every such
   entry, and no permission rule can pre-approve it.
 
@@ -298,6 +297,43 @@ container and kills any command in flight there.
 The Claude Code version isn't checked: a session can't update the app it runs in, and the
 app announces its own updates.
 
+## Worktree location
+
+Claude Code creates its own worktrees under the main checkout's `.claude/worktrees`, where
+repo-wide tools see them as part of the main checkout's state. No setting moves them. The
+desktop app's **Worktree location** is documented only for the sessions the app starts, not
+for `claude --worktree`, a subagent's `isolation: "worktree"` or `EnterWorktree`. So the plugin
+registers `scripts/worktree_hook.py` for `WorktreeCreate` and `WorktreeRemove`, which replace
+Claude Code's own git commands. Keeping `.claude/worktrees` locked (`root`, mode `000`) catches
+anything that gets past the hook.
+
+**Create** makes `<root>/<repo>/<name>`, where `<root>` is the first of `dev-cleanup`'s
+`worktree_roots` (`~/Work/worktrees`; see "Config" below) and `<repo>` is the main checkout's
+base name. A hook replaces everything Claude Code would do, so it repeats the defaults:
+- a branch `worktree-<name>`, with `/` in the name turned into `+`;
+- based on a freshly fetched default branch, or the last fetched one when origin can't be
+  reached. The hook isn't told about `worktree.baseRef`, so `head` has no effect;
+- for `pr-<n>`, which is what `--worktree '#<n>'` passes, the PR's head;
+- copies of the gitignored files that `.worktreeinclude` names, without following symlinks;
+- an existing worktree of that name is reopened as it is.
+
+**Remove** never forces. It keeps a worktree with uncommitted changes, or with a detached HEAD
+holding commits no branch has, even if the user confirmed discarding them: the hook isn't told
+about that. It deletes the `worktree-<name>` branch only if its commits are on another branch,
+a remote branch or a tag. It doesn't touch devcontainers; `dev-cleanup` picks those up.
+
+**Limits**, all from Claude Code:
+- It never runs the remove hook for a subagent's worktree, so those stay until `dev-cleanup`
+  offers them.
+- `ExitWorktree` can't verify a hook-made worktree, so removing one always asks the user first.
+- A plugin's hook doesn't run for `--worktree` with `--tmux`, and no hook runs for a plain
+  `git worktree add`.
+- The desktop app has a command for running these hooks (`claude worktree-hook`), so its own
+  sessions may go through this one too. Their branches would then be named `worktree-<name>`.
+
+The script and `dev_cleanup.py`, which it imports, must also run on Python 3.9: the app may
+start a hook with macOS's own `python3`. No test checks that.
+
 ## dev-cleanup design
 
 `scripts/dev_cleanup.py` runs **on the host** and uses only the Python standard library, so
@@ -428,5 +464,5 @@ traced to a live worktree among them), the build cache, host caches,
 the file is sparse).
 
 **Config.** `~/.config/unnatural-designs-agent-tools/dev-cleanup.json` (optional) overrides
-any key in `DEFAULT_CONFIG` at the top of the script. Unknown keys and wrongly typed values
+any key in `DEFAULT_CONFIG` at the top of the script. The worktree hook reads it too. Unknown keys and wrongly typed values
 are rejected.
