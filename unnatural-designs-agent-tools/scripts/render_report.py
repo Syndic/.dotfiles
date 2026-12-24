@@ -15,25 +15,7 @@ Prints JSON: `page` (the path to publish), `title` (the artifact's title) and
 `warnings` (files with no note, notes for files no longer in the diff). A state file
 it can't use exits 1 with the reason on stderr.
 
-The state file is a JSON object; `SHAPE` below checks it. Text may use `backticks`
-for code; every value is escaped.
-
-    repo             "owner/name" (required)
-    title            the PR's title (required)
-    base             the PR's base branch, e.g. "main" (required)
-    reviewers        [{"name", "verdict", "head"}]: each one's latest verdict and
-                     the head it was given for
-    ci               {"checked", "required", "notes"}: `checked` is when `required`
-                     was read (`date -Iseconds`), `required` is the output of
-                     `gh pr checks <n> --required --json name,bucket` (`[]` if it
-                     reports none, as just after a push), `notes` is a list of text
-    files            [{"path", "what", "why", "careful"}], in the order to read them;
-                     `careful` is a list of the parts worth a careful look
-    findings         [{"reviewer", "finding", "outcome", "detail"}]
-    review_notes     list of text, e.g. an unresolved thread that isn't a reviewer's
-    not_verified     list of text
-    skipped_rebases  list of text
-    artifact         {"slug", "version"} of the published report; not rendered
+`render_report.schema.json`, beside this script, is the state file's schema.
 
 Standard library only, because it runs on the host.
 """
@@ -51,20 +33,9 @@ from datetime import datetime
 from pathlib import Path
 
 FOLDER = ".implement-work-item"
-# What `check_shape` accepts for the state file. A key ending in `!` is required.
-SHAPE = {
-    "repo!": str,
-    "title!": str,
-    "base!": str,
-    "reviewers": [{"name!": str, "verdict!": str, "head": str}],
-    "ci": {"checked!": str, "required!": [{"name!": str, "bucket!": str}], "notes": [str]},
-    "files": [{"path!": str, "what!": str, "why": str, "careful": [str]}],
-    "findings": [{"reviewer!": str, "finding!": str, "outcome!": str, "detail": str}],
-    "review_notes": [str],
-    "not_verified": [str],
-    "skipped_rebases": [str],
-    "artifact": {"slug!": str, "version!": str},
-}
+SCHEMA = Path(__file__).with_suffix(".schema.json")
+# JSON Schema's name for each type the schema uses: Python's, and how an error names it.
+TYPES = {"object": (dict, "an object"), "array": (list, "a list"), "string": (str, "text")}
 # `gh pr checks` buckets, in the order the summary lists them.
 BUCKETS = {"fail": "failed", "cancel": "cancelled", "pending": "running", "pass": "passed",
            "skipping": "skipped"}
@@ -135,47 +106,51 @@ def ensure_ignored(root: Path) -> None:
 # --------------------------------------------------------------------------- #
 
 
-def check_shape(value: object, shape: object, where: str) -> None:
-    """Refuse a value that isn't in `shape`, naming the part that's wrong.
+def is_timestamp(value: str) -> bool:
+    try:
+        return datetime.fromisoformat(value).tzinfo is not None
+    except ValueError:
+        return False
 
-    Without this a misspelled key would drop its text from the page unnoticed, and a
-    string where a list belongs would become one bullet per letter.
+
+def check(value: object, schema: dict, where: str) -> None:
+    """Refuse a value that doesn't match `schema`, naming the part that's wrong.
+
+    Handles only the JSON Schema keywords the state file's schema uses, and takes every
+    object to be closed (`additionalProperties: false`); the tests hold the schema to that.
     """
-    if isinstance(shape, dict):
-        if not isinstance(value, dict):
-            raise StateError(f"{where} should be an object")
-        keys = {key.rstrip("!"): sub for key, sub in shape.items()}
+    kind, name = TYPES[schema["type"]]
+    if not isinstance(value, kind):
+        raise StateError(f"{where} should be {name}")
+    if isinstance(value, dict):
+        keys = schema["properties"]
         if unknown := sorted(set(value) - set(keys)):
             raise StateError(f"{where} has unknown keys: {', '.join(unknown)}")
-        required = [key.rstrip("!") for key in shape if key.endswith("!")]
-        if missing := [key for key in required if value.get(key, "") == ""]:
+        if missing := [key for key in schema.get("required", []) if key not in value]:
             raise StateError(f"{where} is missing: {', '.join(missing)}")
         for key, part in value.items():
-            check_shape(part, keys[key], f"{where}.{key}")
-    elif isinstance(shape, list):
-        if not isinstance(value, list):
-            raise StateError(f"{where} should be a list")
+            check(part, keys[key], f"{where}.{key}")
+    elif isinstance(value, list):
         for index, part in enumerate(value):
-            check_shape(part, shape[0], f"{where}[{index}]")
-    elif not isinstance(value, shape):
-        raise StateError(f"{where} should be text")
+            check(part, schema["items"], f"{where}[{index}]")
+    else:
+        if len(value) < schema.get("minLength", 0):
+            raise StateError(f"{where} is empty")
+        # fullmatch, because Python's `$` also matches before a trailing newline.
+        if "pattern" in schema and not re.fullmatch(schema["pattern"], value):
+            raise StateError(f"{where} doesn't match {schema['pattern']}: {value}")
+        if schema.get("format") == "date-time" and not is_timestamp(value):
+            raise StateError(f"{where} isn't an ISO 8601 time with an offset: {value}")
 
 
 def load_state(path: Path) -> dict:
     try:
-        state = json.loads(path.read_text())
+        state = json.loads(path.read_text(encoding="utf-8"))
     except FileNotFoundError:
         raise StateError(f"no state file at {path}") from None
     except json.JSONDecodeError as exc:
         raise StateError(f"{path} isn't valid JSON: {exc}") from None
-    check_shape(state, SHAPE, "state")
-    if not re.fullmatch(r"[\w.-]+/[\w.-]+", state["repo"]):
-        raise StateError(f"state.repo isn't owner/name: {state['repo']}")
-    if "ci" in state:
-        try:
-            datetime.fromisoformat(state["ci"]["checked"])
-        except ValueError:
-            raise StateError("state.ci.checked isn't an ISO 8601 time") from None
+    check(state, json.loads(SCHEMA.read_text(encoding="utf-8")), "state")
     return state
 
 

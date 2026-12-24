@@ -6,10 +6,12 @@ import re
 import subprocess
 import sys
 import time
+from collections.abc import Iterator
 from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
+from jsonschema import Draft202012Validator
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import render_report as rr  # noqa: E402
@@ -202,38 +204,97 @@ def test_numstat_handles_renames_binaries_and_odd_names() -> None:
     assert "binary" in page(diffs=[rr.FileDiff("logo.png", None, None)])
 
 
-@pytest.mark.parametrize("change, message", [
-    ({"not_verifed": []}, r"state has unknown keys: not_verifed"),
-    ({"title": ""}, r"state is missing: title"),
-    ({"repo": 'o/r" onclick="x'}, r"owner/name"),
-    ({"ci": {"checked": "2026-12-23T17:05:00Z"}}, r"state\.ci is missing: required"),
-    ({"ci": {"checked": "today", "required": []}}, r"ISO 8601"),
-    ({"not_verified": "macOS"}, r"state\.not_verified should be a list"),
-    ({"files": [{"path": "a.py", "what": "x", "careful": "loop"}]},
-     r"state\.files\[0\]\.careful should be a list"),
-    ({"files": [{"path": "a.py", "wat": "x"}]}, r"state\.files\[0\] has unknown keys: wat"),
-    ({"files": [{"path": "a.py"}]}, r"state\.files\[0\] is missing: what"),
-    ({"reviewers": ["AGREE"]}, r"state\.reviewers\[0\] should be an object"),
-    ({"title": 7}, r"state\.title should be text"),
-])
-def test_a_bad_state_file_is_refused(tmp_path: Path, change: dict, message: str) -> None:
+# --------------------------------------------------------------------------- #
+# The state file's schema: the script's own check must agree with jsonschema's
+# --------------------------------------------------------------------------- #
+
+
+SCHEMA = json.loads(rr.SCHEMA.read_text(encoding="utf-8"))
+HANDLED = {
+    "object": {"properties", "required", "additionalProperties"},
+    "array": {"items"},
+    "string": {"minLength", "pattern", "format"},
+}
+
+
+def load(tmp_path: Path, state: object) -> dict:
     path = tmp_path / "state.json"
-    path.write_text(json.dumps(STATE | change))
+    path.write_text(json.dumps(state))
+    return rr.load_state(path)
+
+
+def subschemas(schema: dict) -> Iterator[dict]:
+    yield schema
+    for part in [*schema.get("properties", {}).values(), *filter(None, [schema.get("items")])]:
+        yield from subschemas(part)
+
+
+def test_the_schema_is_valid_json_schema() -> None:
+    Draft202012Validator.check_schema(SCHEMA)
+
+
+def test_the_schema_uses_only_what_the_script_checks() -> None:
+    root = {key: part for key, part in SCHEMA.items() if key not in ("$schema", "title")}
+    for part in subschemas(root):
+        assert set(part) <= {"type", "description"} | HANDLED[part["type"]]
+        if part["type"] == "object":
+            assert part["additionalProperties"] is False
+            assert set(part.get("required", [])) <= set(part["properties"])
+        if part["type"] == "array":
+            assert "items" in part
+        assert part.get("format", "date-time") == "date-time"
+        assert re.fullmatch(r"\^.*\$", part.get("pattern", "^$"))  # the script matches it all
+
+
+@pytest.mark.parametrize("state", [
+    STATE | {"artifact": {"slug": "s", "version": "v"}},
+    bare(),
+    bare() | {"ci": {"checked": "2026-12-23T17:05:00Z", "required": []}},
+])
+def test_a_good_state_file_is_accepted(tmp_path: Path, state: dict) -> None:
+    assert load(tmp_path, state) == state
+    assert Draft202012Validator(SCHEMA).is_valid(state)
+
+
+@pytest.mark.parametrize("state, message", [
+    ([], r"state should be an object"),
+    ({"repo": "o/r", "title": "x"}, r"state is missing: base"),
+    (STATE | {"not_verifed": []}, r"state has unknown keys: not_verifed"),
+    (STATE | {"title": ""}, r"state\.title is empty"),
+    (STATE | {"title": 7}, r"state\.title should be text"),
+    (STATE | {"title": None}, r"state\.title should be text"),
+    (STATE | {"repo": 'o/r" onclick="x'}, r"state\.repo doesn't match"),
+    (STATE | {"ci": {"checked": "2026-12-23T17:05:00Z"}}, r"state\.ci is missing: required"),
+    (STATE | {"not_verified": "macOS"}, r"state\.not_verified should be a list"),
+    (STATE | {"not_verified": [7]}, r"state\.not_verified\[0\] should be text"),
+    (STATE | {"files": [{"path": "a.py", "what": "x", "careful": "loop"}]},
+     r"state\.files\[0\]\.careful should be a list"),
+    (STATE | {"files": [{"path": "a.py", "wat": "x"}]},
+     r"state\.files\[0\] has unknown keys: wat"),
+    (STATE | {"files": [{"path": "a.py"}]}, r"state\.files\[0\] is missing: what"),
+    (STATE | {"reviewers": ["AGREE"]}, r"state\.reviewers\[0\] should be an object"),
+])
+def test_a_bad_state_file_is_refused(tmp_path: Path, state: object, message: str) -> None:
     with pytest.raises(rr.StateError, match=message):
-        rr.load_state(path)
+        load(tmp_path, state)
+    assert not Draft202012Validator(SCHEMA).is_valid(state)
+
+
+@pytest.mark.parametrize("change, message", [
+    ({"ci": {"checked": "today", "required": []}}, r"state\.ci\.checked isn't an ISO 8601"),
+    ({"ci": {"checked": "2026-12-23T17:05:00", "required": []}}, r"with an offset"),
+    ({"repo": "o/r\n"}, r"state\.repo doesn't match"),
+])
+def test_the_script_refuses_what_jsonschema_lets_through(tmp_path: Path, change: dict,
+                                                         message: str) -> None:
+    """jsonschema skips `date-time` without an extra package, and uses Python's `$`."""
+    with pytest.raises(rr.StateError, match=message):
+        load(tmp_path, STATE | change)
 
 
 # --------------------------------------------------------------------------- #
 # The command, in a real worktree
 # --------------------------------------------------------------------------- #
-
-
-def test_a_full_and_a_minimal_state_file_are_accepted(tmp_path: Path) -> None:
-    path = tmp_path / "state.json"
-    no_checks = {"ci": {"checked": "2026-12-23T17:05:00Z", "required": []}}
-    for state in (STATE | {"artifact": {"slug": "s", "version": "v"}}, bare(), bare() | no_checks):
-        path.write_text(json.dumps(state))
-        assert rr.load_state(path) == state
 
 
 def git(cwd: Path, *args: str) -> str:

@@ -198,9 +198,10 @@ them, but a file that changes afterwards becomes unviewed again.
 
 The implementer keeps the report's data in `.implement-work-item/pr-<number>.json` at the
 worktree's root, and `scripts/render_report.py` renders the page beside it from that and
-`git diff`. Its docstring gives the file's shape. The script adds the folder to the
-repository's `info/exclude`, since an untracked file that git doesn't ignore would make the
-worktree look like it holds unsaved work; ignored files are deleted with the worktree.
+`git diff`. `scripts/render_report.schema.json` is the file's schema, and the script refuses a
+file that doesn't match it. The script adds the folder to the repository's `info/exclude`,
+since an untracked file that git doesn't ignore would make the worktree look like it holds
+unsaved work; ignored files are deleted with the worktree.
 
 ## Fast-forwarding a main worktree
 

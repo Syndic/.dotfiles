@@ -453,10 +453,10 @@ never edit the HTML. The report holds:
 To publish or republish it:
 
 1. Write or update `.implement-work-item/pr-<number>.json` at the worktree's root.
-   The docstring of `${CLAUDE_PLUGIN_ROOT}/scripts/render_report.py` gives its
-   shape. Bring every part up to date with the PR head, each reviewer's latest
-   verdict included, and read CI again each time, with the commands the docstring
-   gives.
+   Its schema is `${CLAUDE_PLUGIN_ROOT}/scripts/render_report.schema.json`, and step
+   2's script refuses a file that doesn't match it. Bring every part up to date with
+   the PR head, each reviewer's latest verdict included, and read CI again each time,
+   with the commands the schema gives.
 2. With the PR head checked out, render the page:
 
    ```
