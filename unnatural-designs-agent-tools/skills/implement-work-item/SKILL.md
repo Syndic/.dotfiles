@@ -240,14 +240,21 @@ send a one-line `PushNotification` first, then give the details in your message.
 Each time you're continued, read the full final message of any reviewer whose
 turn ended with `list_events` (the notice quotes only the first ~400
 characters), handle what woke you by its row in this table, then check step 5's
-condition. **A round?** says what the reviewers get:
+condition. The last two columns say what each event calls for besides that:
 
-- **Round**: a round, to both reviewers.
-- **Message**: a message that isn't a round.
-- **Wait**: nothing for now.
+- **A round?** What the reviewers get:
+  - **Round**: a round, to both reviewers.
+  - **Message**: a message that isn't a round.
+  - **Wait**: nothing for now.
+- **Republish?** Whether the user's report needs updating:
+  - **Yes**: republish it, when or as the cell says.
+  - **No**: leave it as it is.
 
-**Republish?** says whether to [republish the report](#the-report) once you've
-handled the event. It applies only once step 5 has published one.
+Republishing puts a new version of [the report](#the-report) at the link the user
+already has, so it keeps matching the PR while they review. Do it last, once you've
+handled the event and pushed any fix, so the report describes the head you leave
+behind. There's nothing to republish until step 5 has published the report for the
+first time: before that, read every **Yes** as **No**.
 
 | Event | What to do | A round? | Republish? |
 |---|---|---|---|
