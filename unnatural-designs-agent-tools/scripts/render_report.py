@@ -459,8 +459,8 @@ def main() -> int:
         state_file = root / FOLDER / f"pr-{number}.json"
         state = load_state(state_file)
         head = git(root, "rev-parse", "HEAD").strip()
-        start = git(root, "merge-base", f"origin/{state['base']}", head).strip()
-        diffs = parse_numstat(git(root, "diff", "--numstat", "-z", "-M", start, head))
+        diffs = parse_numstat(git(root, "diff", "--numstat", "-z", "-M",
+                                  f"origin/{state['base']}...{head}"))
         add_blobs(diffs, git(root, "ls-tree", "-r", "-z", head))
         page = render(number, state, diffs, head, datetime.now())
     except subprocess.CalledProcessError as exc:
