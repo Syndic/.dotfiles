@@ -394,15 +394,6 @@ class Repo:
         return git(where, "rev-parse", "HEAD")
 
 
-@pytest.fixture(autouse=True)
-def isolated_git(tmp_path: Path, monkeypatch) -> None:
-    config = tmp_path / "gitconfig"
-    config.write_text("[user]\n\tname = T\n\temail = t@example.com\n[commit]\n\tgpgsign = false\n"
-                      "[init]\n\tdefaultBranch = main\n[gc]\n\tauto = 0\n")
-    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(config))
-    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
-
-
 @pytest.fixture
 def repo(tmp_path: Path) -> Repo:
     tmp = Path(os.path.realpath(tmp_path))

@@ -50,7 +50,8 @@ Each of these is a loose end:
 - **Working tree**
   - Uncommitted or untracked changes: `git status --porcelain --untracked-files=all`.
   - Files you wrote into the checkout as scratch (a commit message, a log), even
-    where git ignores them and `status` doesn't show them.
+    where git ignores them and `status` doesn't show them. The review report's own
+    files, in `.implement-work-item/`, don't count: they go with the worktree.
   - Commits that aren't on the remote. The `branch` item's reason says
     `unpushed`; or its PR isn't merged and
     `git rev-list --count HEAD --not --remotes` isn't 0. (A merged PR's remote
@@ -74,7 +75,9 @@ Each of these is a loose end:
   from:
   - a follow-up you named that has no issue or session card;
   - anything your last summary listed as not verified or still pending, unless
-    it has been settled since;
+    it has been settled since. If this session published a review report, that
+    list is in the report instead: read `not_verified` and `ci` in
+    `.implement-work-item/pr-<number>.json`;
   - a doc, test or tracker update that the repo's `CLAUDE.md` requires and that
     wasn't done.
 
@@ -119,8 +122,8 @@ for the report.
    and never remove what it skipped some other way. `report` items stay (in the
    main worktree the branch is one). Never touch the remote branch; check whether
    it still exists with `git ls-remote --heads origin <branch>`.
-3. **Delete this session's review report** (the plugin README's `wrap-up` entry
-   says what that is). Call `list_artifacts` with `query` `What changed`, and
+3. **Delete this session's review report** (the plugin README's
+   "The review report" says what that is). Call `list_artifacts` with `query` `What changed`, and
    find the user's own (`mine`) artifact titled `<repo>#<number> — What changed`,
    for this repo and this session's PR. Delete it with `delete_artifact`. If there
    is none, say there was nothing to delete.

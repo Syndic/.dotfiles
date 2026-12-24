@@ -30,15 +30,6 @@ def commit(where: Path, name: str, text: str | None = None) -> str:
     return git(where, "rev-parse", "HEAD")
 
 
-@pytest.fixture(autouse=True)
-def isolated_git(tmp_path: Path, monkeypatch) -> None:
-    config = tmp_path / "gitconfig"
-    config.write_text("[user]\n\tname = T\n\temail = t@example.com\n[commit]\n\tgpgsign = false\n"
-                      "[init]\n\tdefaultBranch = main\n[gc]\n\tauto = 0\n")
-    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(config))
-    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
-
-
 @pytest.fixture
 def origin(tmp_path: Path) -> Path:
     """A bare origin with one commit on main, plus a `seed` clone to push from."""

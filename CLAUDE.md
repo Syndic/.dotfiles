@@ -1391,11 +1391,11 @@ two are derived from `marketplace.json` so the names have one home:
   across playbook runs.
 - `permissions.allow` rules listed in `roles/claude_code/files/permissions-allow.json`
   — each appended only when absent, never reordering or removing other rules.
-  Today that's `mcp__ccd_pr__set_monitor`, which `implement-work-item` calls to
-  turn on Auto-fix for the PR it opens; auto mode can deny it otherwise. The rule
-  only pre-approves the call; Auto-fix stays off until a session makes it. A
+  They pre-approve the tools the plugin README's `implement-work-item` entry names,
+  which auto mode can deny otherwise. A rule only
+  pre-approves the call; Auto-fix stays off until a session makes it. A
   skill's `allowed-tools` doesn't fit: its grant ends with the invoking turn,
-  and the skill often reaches that call in a later one. The list is JSON so
+  and the skill often reaches those calls in a later one. The list is JSON so
   `uninstall.py` reads the same file.
 
 Idempotency compares parsed JSON rather than bytes, so Claude Code reformatting

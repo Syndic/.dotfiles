@@ -1,0 +1,128 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Review report state",
+  "description": "What `render_report.py` renders a PR's review report from: `.implement-work-item/pr-<n>.json`. Text may use `backticks` for code, and nothing else is markup: every value is escaped.",
+  "type": "object",
+  "required": ["repo", "title", "base"],
+  "additionalProperties": false,
+  "properties": {
+    "repo": {
+      "description": "The PR's repo, as `owner/name`.",
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$"
+    },
+    "title": {"description": "The PR's title.", "type": "string", "minLength": 1},
+    "base": {
+      "description": "The PR's base branch, e.g. `main`.",
+      "type": "string",
+      "minLength": 1
+    },
+    "reviewers": {
+      "description": "Each reviewer's latest verdict.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["name", "verdict"],
+        "additionalProperties": false,
+        "properties": {
+          "name": {"type": "string", "minLength": 1},
+          "verdict": {"type": "string", "minLength": 1},
+          "head": {"description": "The head SHA the verdict was given for.", "type": "string"}
+        }
+      }
+    },
+    "ci": {
+      "description": "CI on the PR head. Leave it out until it has been read.",
+      "type": "object",
+      "required": ["checked", "required"],
+      "additionalProperties": false,
+      "properties": {
+        "checked": {
+          "description": "When `required` was read: `date -Iseconds`.",
+          "type": "string",
+          "format": "date-time"
+        },
+        "required": {
+          "description": "The output of `gh pr checks <n> --required --json name,bucket`, or [] if it reports none, as just after a push.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["name", "bucket"],
+            "additionalProperties": false,
+            "properties": {
+              "name": {"type": "string", "minLength": 1},
+              "bucket": {"type": "string", "minLength": 1}
+            }
+          }
+        },
+        "notes": {
+          "description": "Anything else about CI, e.g. a non-required failure.",
+          "type": "array",
+          "items": {"type": "string"}
+        }
+      }
+    },
+    "files": {
+      "description": "A note per changed file, in the order to read them. Line counts come from git.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["path", "what"],
+        "additionalProperties": false,
+        "properties": {
+          "path": {"type": "string", "minLength": 1},
+          "what": {"description": "What changed.", "type": "string", "minLength": 1},
+          "why": {"description": "Why it changed.", "type": "string"},
+          "careful": {
+            "description": "The parts most worth a careful look.",
+            "type": "array",
+            "items": {"type": "string"}
+          }
+        }
+      }
+    },
+    "findings": {
+      "description": "Each reviewer finding and how it ended.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["reviewer", "finding", "outcome"],
+        "additionalProperties": false,
+        "properties": {
+          "reviewer": {"type": "string", "minLength": 1},
+          "finding": {"type": "string", "minLength": 1},
+          "outcome": {"description": "e.g. `Fixed` or `Dropped`.", "type": "string", "minLength": 1},
+          "detail": {
+            "description": "The commit that fixed it, or why it was dropped and who decided.",
+            "type": "string"
+          }
+        }
+      }
+    },
+    "review_notes": {
+      "description": "Anything else about the review, e.g. an unresolved thread that isn't a reviewer's.",
+      "type": "array",
+      "items": {"type": "string"}
+    },
+    "not_verified": {
+      "description": "What no check covered.",
+      "type": "array",
+      "items": {"type": "string"}
+    },
+    "skipped_rebases": {
+      "description": "Each rebase whose round was skipped since the last round.",
+      "type": "array",
+      "items": {"type": "string"}
+    },
+    "artifact": {
+      "description": "The published report, as `publish_files` returned it. Not rendered.",
+      "type": "object",
+      "required": ["slug", "version"],
+      "additionalProperties": false,
+      "properties": {
+        "slug": {"type": "string", "minLength": 1},
+        "version": {"type": "string", "minLength": 1}
+      }
+    }
+  }
+}

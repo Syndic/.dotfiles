@@ -1,6 +1,6 @@
 ---
 name: implement-work-item
-description: Implement a triaged work item end to end — check that the plugin and this skill are current, start two review sessions, a correctness reviewer (correctness-review-work-item) and a cleanup reviewer (cleanup-review-work-item), then check the branch and devcontainer, check the work item's claims and surface ambiguity before coding, ship it as a PR, hand the PR to both reviewers, then iterate with them in lockstep until both agree, escalating disagreements to the user, and notify the user with a per-file summary once they agree, fixing CI failures the PR causes and surfacing unrelated ones. Never merges; the user does.
+description: Implement a triaged work item end to end — check that the plugin and this skill are current, start two review sessions, a correctness reviewer (correctness-review-work-item) and a cleanup reviewer (cleanup-review-work-item), then check the branch and devcontainer, check the work item's claims and surface ambiguity before coding, ship it as a PR, hand the PR to both reviewers, then iterate with them in lockstep until both agree, escalating disagreements to the user, and notify the user with a published per-file review report once they agree, fixing CI failures the PR causes and surfacing unrelated ones. Never merges; the user does.
 argument-hint: <issue number or URL, or a description of the work>
 disable-model-invocation: true
 ---
@@ -24,11 +24,14 @@ final review and merges it themself.
 
 First, before anything else, load the deferred tools this uses with one
 `ToolSearch`: `mcp__ccd_pr__set_monitor`, `mcp__ccd_session__start_session`,
-`mcp__ccd_session_mgmt__list_events`, `SendMessage` and `PushNotification`. If
-session tools aren't available here (for example in the CLI), skip step 0.2 and
+`mcp__ccd_session_mgmt__list_events`, `SendMessage`, `PushNotification`, and the
+artifact tools `mcp__claude-artifacts__publish_files`,
+`mcp__claude-artifacts__read_comments` and `mcp__claude-artifacts__reply_comment`.
+If session tools aren't available here (for example in the CLI), skip step 0.2 and
 step 1.6, and at step 3 do step 3.2, then stop, tell the user, and ask whether to
 run both reviewers, the correctness reviewer and the cleanup reviewer, as
-subagents instead (step 3.3).
+subagents instead (step 3.3). If `publish_files` isn't available, step 5 says what to
+do instead of publishing.
 
 ## 0. Check the plugin and skill, then start both reviewers
 
@@ -237,27 +240,39 @@ send a one-line `PushNotification` first, then give the details in your message.
 Each time you're continued, read the full final message of any reviewer whose
 turn ended with `list_events` (the notice quotes only the first ~400
 characters), handle what woke you by its row in this table, then check step 5's
-condition. **A round?** says what the reviewers get:
+condition. The last two columns say what each event calls for besides that:
 
-- **Round**: a round, to both reviewers.
-- **Message**: a message that isn't a round.
-- **Wait**: nothing for now.
+- **A round?** What the reviewers get:
+  - **Round**: a round, to both reviewers.
+  - **Message**: a message that isn't a round.
+  - **Wait**: nothing for now.
+- **Republish?** Whether the user's report needs updating:
+  - **Yes**: republish it, when or as the cell says.
+  - **No**: leave it as it is.
 
-| Event | What to do | A round? |
-|---|---|---|
-| **The correctness reviewer's Round 1 ended** | Read its review comments (`gh api repos/{owner}/{repo}/pulls/<number>/comments`) and take its thread ids from its final message, not from GraphQL `pullRequest.reviewThreads`, which also returns the user's threads. `SendMessage` the cleanup reviewer that the correctness reviewer's Round 1 has ended, with the PR head SHA and the correctness thread ids. Fix nothing yet. | Message |
-| **A reviewer's turn ended with no `VERDICT:` line** (before the PR, its preflight or `Reading:` turn; after it, it's waiting on its own subagent) | That isn't a verdict: wait. | Wait |
-| **The cleanup reviewer's turn ended with `Not posted yet`** | That isn't its Round 1 verdict. If the correctness reviewer's Round 1 has ended, send it the message saying so, even if you already have; otherwise wait. | Message or Wait |
-| **A reviewer's verdict for the current round came in** | If the other's hasn't, end your turn and wait. Once both are in, answer every finding as [Both verdicts are in](#both-verdicts-are-in) says. | Wait, then Round if there are findings to answer |
-| **A reviewer reports `preflight` naming only `implementer`-owned checks** | That finding isn't the PR's, and it's yours to fix without the user: see [A preflight report you fix](#a-preflight-report-you-fix). | Message |
-| **A reviewer reports `isolation`, `simplify run failed`, `head moved`, or `preflight` naming any `user`-owned check** | That finding isn't the PR's, and the user has to clear it: see [A report the user clears](#a-report-the-user-clears). | Wait, then Message |
-| **Both verdicts are `AGREE`, but a thread waits on a joiner** | Once the joiner has replied `Satisfied`, message the thread's opener that every joiner on those thread ids is satisfied. Its verdict comes back as usual. | Message |
-| **CI failed** on the latest commit | Read the failing logs and decide whether this PR caused it: see [A CI failure](#a-ci-failure). | Round if the PR caused it, otherwise Wait |
-| **A merge conflict** | Rebase, once both reviewers are done with the current round: see [A merge conflict](#a-merge-conflict). | As **A rebase** |
-| **A rebase**, from a merge conflict or from a `/update-pr-base` the user ran in this session | Decide whether the reviewers need to see it: see [A rebase](#a-rebase). | Round, or Wait when every skip condition holds |
-| **A review comment a reviewer posted mid-round** | Ignore it and wait for its verdict. | Wait |
-| **A message from the user** | Act on it, and relay any decision or new requirement in it to both reviewers quoting their words, so neither flags it as a misreading. A `/update-pr-base` they ran here isn't relayed as such: handle it as [A rebase](#a-rebase) says. | Message if there's something to relay, otherwise Wait |
-| **A review comment from the user on the PR**: its thread is in neither reviewer's list of thread ids | Handle it like a message from the user, and reply on the thread: see [The user's PR review comment](#the-users-pr-review-comment). | As **A message from the user** |
+Republishing puts a new version of [the report](#the-report) at the link the user
+already has, so it keeps matching the PR while they review. Do it last, once you've
+handled the event and pushed any fix, so the report describes the head you leave
+behind. There's nothing to republish until step 5 has published the report for the
+first time: before that, read every **Yes** as **No**.
+
+| Event | What to do | A round? | Republish? |
+|---|---|---|---|
+| **The correctness reviewer's Round 1 ended** | Read its review comments (`gh api repos/{owner}/{repo}/pulls/<number>/comments`) and take its thread ids from its final message, not from GraphQL `pullRequest.reviewThreads`, which also returns the user's threads. `SendMessage` the cleanup reviewer that the correctness reviewer's Round 1 has ended, with the PR head SHA and the correctness thread ids. Fix nothing yet. | Message | No |
+| **A reviewer's turn ended with no `VERDICT:` line** (before the PR, its preflight or `Reading:` turn; after it, it's waiting on its own subagent) | That isn't a verdict: wait. | Wait | No |
+| **The cleanup reviewer's turn ended with `Not posted yet`** | That isn't its Round 1 verdict. If the correctness reviewer's Round 1 has ended, send it the message saying so, even if you already have; otherwise wait. | Message or Wait | No |
+| **A reviewer's verdict for the current round came in** | If the other's hasn't, end your turn and wait. Once both are in, answer every finding as [Both verdicts are in](#both-verdicts-are-in) says. | Wait, then Round if there are findings to answer | Yes, once both are in and any fixes are pushed |
+| **A reviewer reports `preflight` naming only `implementer`-owned checks** | That finding isn't the PR's, and it's yours to fix without the user: see [A preflight report you fix](#a-preflight-report-you-fix). | Message | No |
+| **A reviewer reports `isolation`, `simplify run failed`, `head moved`, or `preflight` naming any `user`-owned check** | That finding isn't the PR's, and the user has to clear it: see [A report the user clears](#a-report-the-user-clears). | Wait, then Message | No |
+| **Both verdicts are `AGREE`, but a thread waits on a joiner** | Once the joiner has replied `Satisfied`, message the thread's opener that every joiner on those thread ids is satisfied. Its verdict comes back as usual. | Message | No |
+| **CI failed** on the latest commit | Read the failing logs and decide whether this PR caused it: see [A CI failure](#a-ci-failure). | Round if the PR caused it, otherwise Wait | Yes, whether you fixed it or judged it unrelated |
+| **A merge conflict** | Rebase, once both reviewers are done with the current round: see [A merge conflict](#a-merge-conflict). | As **A rebase** | As **A rebase** |
+| **A rebase**, from a merge conflict or from a `/update-pr-base` the user ran in this session | Decide whether the reviewers need to see it: see [A rebase](#a-rebase). | Round, or Wait when every skip condition holds | Yes, a skipped round included |
+| **A review comment a reviewer posted mid-round** | Ignore it and wait for its verdict. | Wait | No |
+| **A message from the user** | Act on it, and relay any decision or new requirement in it to both reviewers quoting their words, so neither flags it as a misreading. A `/update-pr-base` they ran here isn't relayed as such: handle it as [A rebase](#a-rebase) says. | Message if there's something to relay, otherwise Wait | Yes, if it changed the PR or a finding's outcome |
+| **A review comment from the user on the PR**: its thread is in neither reviewer's list of thread ids | Handle it like a message from the user, and reply on the thread: see [The user's PR review comment](#the-users-pr-review-comment). | As **A message from the user** | As **A message from the user** |
+| **A comment the user sent to Claude from the report** | Read its thread (`read_comments`) and handle it like a message from the user, then reply in that thread (`reply_comment`) with what you did. | As **A message from the user** | As **A message from the user** |
+| **The PR merged or closed.** The CI monitor doesn't report this: the user says so, or you see it while handling something else | Tell the user the PR's state, and that `/wrap-up` in this session deletes the report. The loop is over. | Wait | No |
 
 **Escalate to the user** — stop iterating, present both positions side by side
 with each session's reasoning, and wait — when, for either reviewer's findings:
@@ -326,7 +341,7 @@ Tell the user what the reviewer reported and wait. Once they say it's fixed:
 
 - **Unrelated**: the same check also fails on the default branch's latest commit,
   or the logs point at something the PR doesn't touch. Don't fix it in this PR;
-  surface it to the user with that evidence (in step 5's summary, or a brief
+  surface it to the user with that evidence (in step 5's report, or a brief
   `PushNotification` and message if you've already notified).
 - **Caused by the PR**: fix it (in new commits, never an amend), validate, push,
   and send the fix to both reviewers as a round.
@@ -406,14 +421,25 @@ Notify the user as soon as all of these hold:
 - no required check on the PR head is failing because of this PR
   (`gh pr checks <number> --required`). Don't wait on pending checks (the app
   doesn't wake you when CI passes), non-required checks, or failures you judged
-  unrelated in step 4; name them in the summary.
+  unrelated in step 4; name them in the report.
 
-To notify, send a one-line `PushNotification`, then end your turn with this
-summary for the user's review before merging:
+To notify, publish [the report](#the-report), send a one-line `PushNotification`,
+then end your turn with a short message: a one- or two-line headline, the report's
+link, and anything that needs the user's decision. Leave the detail to the report.
 
-- **Per file** (from `git diff --stat origin/<default>...HEAD`): what changed and
-  why, grouped by purpose when several files serve one change. Point at the parts
-  most worth a careful look.
+**If you can't publish**, because `publish_files` isn't available (for example in the
+CLI) or the call is denied or fails, send the `PushNotification`, then end your turn
+with the report's contents, listed below, as the message. When it's a republish that
+fails, tell the user that the published report is out of date, and what changed since.
+
+### The report
+
+A private artifact for the user's review before merging, kept current until the PR
+merges or closes. You maintain a JSON state file and a script renders the page, so
+never edit the HTML. The report holds:
+
+- **Per file**: what changed and why, with files that serve one change next to each
+  other. Point at the parts most worth a careful look.
 - **Review outcome**: each finding, by reviewer, and whether it was fixed
   (commit) or dropped (why, and who decided). Name any unresolved thread that
   isn't a reviewer's, and any rebase whose round you skipped since the last
@@ -424,15 +450,40 @@ summary for the user's review before merging:
 - **Not verified**: anything no check covered, including any check the docs
   require that you didn't run (step 2.2) and any `unverified` preflight check.
 
+To publish or republish it:
+
+1. Write or update `.implement-work-item/pr-<number>.json` at the worktree's root.
+   Its schema is `${CLAUDE_PLUGIN_ROOT}/scripts/render_report.schema.json`, and step
+   2's script refuses a file that doesn't match it. Bring every part up to date with
+   the PR head, each reviewer's latest verdict included, and read CI again each time,
+   with the commands the schema gives.
+2. With the PR head checked out, render the page:
+
+   ```
+   python3 "${CLAUDE_PLUGIN_ROOT}/scripts/render_report.py" <number>
+   ```
+
+   It keeps git from tracking `.implement-work-item/`, and prints the `page`, its
+   `title` and any `warnings`. Fix what a warning names in the state file and
+   render again.
+3. Call `publish_files` with the page as `index.html`.
+   - **The first time**, pass the printed `title` exactly, since `/wrap-up` finds
+     the report by it, and `icon: "review"`.
+   - **After that**, pass the `slug` and `base_version` from the state file's
+     `artifact` instead.
+
+   Then record the returned slug and version in `artifact`.
+
 ## 6. After notifying
 
 Step 4's table still applies: handle each event by its row, the user's PR review
-comments included.
+comments and their comments on the report included.
 
 A CI failure on the PR head still wakes you (step 3's monitor). If the PR caused
 it, send a brief `PushNotification` and message saying you have work left, with a
-concise summary of what failed, before you fix it as its row says. Notify again
-with a short update once step 5's conditions hold for the new head.
+concise summary of what failed, before you fix it as its row says. Whenever the PR
+head has changed since you last notified, notify again with a short update and the
+report's link once step 5's conditions hold for the new head.
 
 Leave both reviewer sessions running, since a CI fix needs their review; the user
 archives them.
