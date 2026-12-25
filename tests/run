@@ -178,7 +178,7 @@ def require_baseline_venv() -> None:
     """Fail before any suite starts, rather than Popen raising mid-spawn."""
     if not BASELINE_PYTEST.is_file():
         die(f"{BASELINE_PYTEST} not found: the baseline run needs the frozen 3.9 venv "
-            "that post-create.sh builds; rebuild the devcontainer.")
+            "that post_create.py builds; rebuild the devcontainer.")
 
 
 PYTHON_SUITES = [

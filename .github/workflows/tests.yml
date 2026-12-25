@@ -62,7 +62,7 @@ jobs:
     # can't fix files fail; ./tests/run pre-commit runs the same command. See CLAUDE.md
     # "Lint". The job name is a required check. ansible-lint resolves imports at
     # parse time, so the Galaxy collections in requirements.yml must be
-    # installed first, as post-create.sh does locally.
+    # installed first, as post_create.py does locally.
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -112,7 +112,7 @@ jobs:
           path: ~/.ansible/collections
           key: galaxy-${{ runner.os }}-${{ hashFiles('requirements.yml', 'requirements-dev.yml') }}
       # Scenarios converge the real roles, so the runtime collections are
-      # needed here too. Mirrors .devcontainer/post-create.sh.
+      # needed here too. Mirrors .devcontainer/post_create.py.
       - if: steps.galaxy-cache.outputs.cache-hit != 'true'
         run: |
           ansible-galaxy collection install -r requirements.yml

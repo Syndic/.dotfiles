@@ -43,13 +43,9 @@ PERMANENT_SHELL = {
 }
 # Shell that predates the rule; the value is the #157 sub-issue that ports it.
 PENDING_PORTS = {
-    ".devcontainer/initialize.sh: shell script": "#175",
-    ".devcontainer/post-create.sh: shell script": "#175",
-    ".devcontainer/post-start.sh: shell script": "#175",
     "tests/e2e-linux.sh: shell script": "#176",
     "tests/e2e-roundtrip-linux.sh: shell script": "#176",
     "tests/lib/e2e-common.sh: shell script": "#176",
-    "tests/bash/test_devcontainer_initialize.bats: shell script": "#175",
     "tests/bash/test_install.bats: shell script": "#177",
     "tests/bash/test_uninstall.bats: shell script": "#177",
     ".github/workflows/tests.yml: compound run: `sudo apt-get update && sudo apt-get install -y bats`": "#177",
@@ -455,7 +451,7 @@ def test_devcontainer_object_form_is_checked_per_command() -> None:
 
 def test_single_devcontainer_commands_and_argv_lists_pass() -> None:
     text = (
-        '{\n  /* block */ "initializeCommand": ".devcontainer/initialize.sh", // trailing\n'
+        '{\n  /* block */ "initializeCommand": ".devcontainer/hook", // trailing\n'
         '  "postCreateCommand": ["uv", "run", "a && b"],\n'
         '  "mounts": ["source=${localWorkspaceFolder}/x,target=/x;y", "a // not a comment",],\n'
         '  "postAttachCommand": "tool > log 2>&1",\n'

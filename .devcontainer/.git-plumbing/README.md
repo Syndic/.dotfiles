@@ -1,6 +1,6 @@
 # Devcontainer host-plumbing artifacts
 
-Host state that `../initialize.sh` writes on every `devcontainer up`, for the
+Host state that `../initialize.py` writes on every `devcontainer up`, for the
 shared base image's plumbing to apply in-container. The files are gitignored;
 this README keeps the directory in git. See "Devcontainer host plumbing" in the
 repo's `CLAUDE.md`.

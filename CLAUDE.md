@@ -29,13 +29,14 @@ sweeping the host's worktrees, runs on the host.
 
 This repo ships a Debian devcontainer (`.devcontainer/`) that's the
 intended environment for any work that needs dev tools beyond the
-bootstrap path. `bats` is apt-installed in the Dockerfile; `post-create.sh`
+bootstrap path. `bats` is apt-installed in the Dockerfile; `post_create.py`
 builds uv venvs holding ansible, ansible-lint, yamllint, pytest, pre-commit,
-and molecule — so contributing requires nothing on the host.
+and molecule — so contributing needs no dev tools on the host, only what README
+"Dev environment" lists for starting the container.
 
 Run dev tooling from inside the devcontainer, not the host. If a tool
 you need isn't there yet, add it to a `pyproject.toml` dependency group (or
-`post-create.sh`, for anything that isn't a Python package) rather than
+`post_create.py`, for anything that isn't a Python package) rather than
 installing on the host — the devcontainer *is* the local environment
 for this project, and "I can't validate because the tool isn't on the
 host" is the wrong reflex here.
@@ -75,25 +76,27 @@ there rather than a copy here. What is local to this repo:
   `ARG BASE_IMAGE` override shape — nothing here would set the override.
   `test_devcontainer_from_shared_base_image_with_tag_and_digest` guards the
   reference.
-- **Both hooks call `/usr/local/bin/devcontainer-plumbing` first**, passing
-  `PLUMBING_WORKSPACE` / `PLUMBING_DIR` and **`PLUMBING_REQUIRE_GIT_CHECKOUT=1`**:
-  a workspace with no git common dir is a bootstrap failure here, so
-  `initialize.sh` and the container side both fail loud on it.
-  `post-start.sh` is only that call; the signing bridge runs from the image at
-  the `post-start` verb.
+- **Both container hooks run `/usr/local/bin/devcontainer-plumbing` first.** Its
+  inputs are `PLUMBING_*` values in `devcontainer.json`'s `containerEnv`, so both
+  get the same ones. **`PLUMBING_REQUIRE_GIT_CHECKOUT=1`** makes a workspace with no
+  git common dir a bootstrap failure here, so `initialize.py` and the container side
+  both fail loud on it. `postCreateCommand` runs `post_create.py`. `postStartCommand`
+  is only the plumbing call; the signing bridge runs from the image at the
+  `post-start` verb.
   `test_devcontainer_hooks_run_the_base_image_plumbing_first_and_fail_loud`
   guards both hooks.
-- **`.devcontainer/initialize.sh` is the host stub**, per-consumer by design
-  (shared code shouldn't run on a developer's host). It writes
-  `.git-plumbing/` and the `.host-*` symlinks `devcontainer.json` binds:
+- **`.devcontainer/initialize.py` is the host stub**, per-consumer by design
+  (shared code shouldn't run on a developer's host). It runs on the host's `python3`,
+  whose minimum version README "Dev environment" gives, so it's standard-library only
+  but not held to 3.9.
+  It writes `.git-plumbing/` and the `.host-*` symlinks `devcontainer.json` binds:
   the git common dir, `known_hosts` (writable, found via `ssh -G`), and the
   file `gpg.ssh.allowedSignersFile` names (read-only).
   `test_devcontainer_binds_ssh_files_with_the_intended_writability` guards
-  the binds; `tests/bash/test_devcontainer_initialize.bats` sources the script
-  for its host-side decisions (zone parsing, the `known_hosts` path, the
-  allowed-signers fallback).
+  the binds; `tests/python/tooling/test_devcontainer_initialize.py` covers the
+  script.
 - **The agent-socket bind is Docker-Desktop-specific.** Elsewhere (CI runners,
-  plain Docker) `initialize.sh` `sudo touch`es a placeholder at
+  plain Docker) `initialize.py` `sudo touch`es a placeholder at
   `/run/host-services/ssh-auth.sock` so the bind succeeds; agent forwarding
   doesn't work there, which the smoke job doesn't need.
 
@@ -265,20 +268,20 @@ is the user's shell configuration, not project code, and is out of scope.
 Phase 2 runs under the macOS system Python from Xcode CLT — currently 3.9.6.
 The pin is enforced in three places: the baseline environment (`/usr/bin/python3`
 in install.sh; the term is defined in `CONTEXT.md`), CI (`uv venv --python 3.9.6` in the `python` job of
-`.github/workflows/tests.yml`), and the devcontainer (`baseline_python='3.9.6'`
-in `.devcontainer/post-create.sh`, which its baseline `uv venv` uses), both pinned
+`.github/workflows/tests.yml`), and the devcontainer (`BASELINE_PYTHON = "3.9.6"`
+in `.devcontainer/post_create.py`, which its baseline `uv venv` uses), both pinned
 to the exact CLT patch. Keep all three in step;
 `test_ci_baseline_python_matches_the_devcontainer` guards the CI `uv venv` line
-against the `baseline_python` assignment.
+against the version `post_create.py` passes.
 
 The devcontainer provisions Python with **uv**, not the devcontainers `python`
 feature. uv fetches prebuilt CPython from python-build-standalone — including
 3.9.6 — so the frozen pin costs a download, not a from-source compile (the bulk
 of the old startup time; the feature compiled both interpreters every build).
 uv is baked into the image in `.devcontainer/Dockerfile`
-(`COPY --from=ghcr.io/astral-sh/uv:<pin>`); `post-create.sh` drives it.
+(`COPY --from=ghcr.io/astral-sh/uv:<pin>`); `post_create.py` drives it.
 
-`post-create.sh` builds two venvs in parallel, one per interpreter: `~/.venv-baseline`
+`post_create.py` builds two venvs in parallel, one per interpreter: `~/.venv-baseline`
 (the frozen 3.9.6 — only the baseline pytest run, which calls it by path) and
 `~/.venv-tooling` (the uv project below — the default `python3`, and everything
 else: the Ansible dev stack, `ansible-core`, `ansible-lint`, `molecule`, the
@@ -315,7 +318,7 @@ nothing is built) and `uv.lock` pins every package, indirect ones included.
   venv's. `test_python_version_is_the_one_tooling_python_pin` checks the copy and
   the shebang, and that no other file carries a Python pin or uses setup-python.
 - **Installs:** every consumer runs `uv sync --locked`, which fails on a stale
-  lock instead of rewriting it. `post-create.sh` and the `python-tooling` job
+  lock instead of rewriting it. `post_create.py` and the `python-tooling` job
   take every group (see "Two pytest runs"); the `pre-commit` and `molecule` jobs
   narrow with `--no-default-groups` and the `--group`s they need.
   `uv lock --check` also runs as a pre-commit hook, so the `pre-commit` job
@@ -367,20 +370,20 @@ The tooling Python isn't part of the 3.9 pin; how Renovate keeps
 `.python-version` and `requires-python` current is under "Dependency
 updates" (the `python-minor` carve-out). The frozen 3.9.6 lives where no
 Renovate manager matches it, so it stays put without a disable rule: the
-unannotated `baseline_python` assignment in post-create.sh (keep it unannotated)
+unannotated `BASELINE_PYTHON` assignment in post_create.py (keep it unannotated)
 and the plain `uv venv --no-project --python 3.9.6` line in tests.yml.
 
-`post-create.sh` fetches both interpreters with one `uv python install` before
+`post_create.py` installs both interpreters with one `uv python install` before
 it starts the two venv builds in parallel (`uv venv` for the baseline, `uv sync`
 for the project, which reads `.python-version`). If each build downloaded its own
 interpreter, they'd both need uv's single Python-install lock. uv gives up on
 that lock after 300s, so on a slow link the second build would fail, and the
-devcontainer CLI would then skip `postStartCommand`. One install downloads both
-at once, so the downloads still overlap. It passes `--no-bin`: without it uv
-links bare `python3.9` and `python3.X` into `~/.local/bin`, which would put the
-frozen 3.9 on PATH; only the tooling venv belongs there.
-`test_devcontainer_installs_every_venv_python_before_the_parallel_builds` guards
-the ordering.
+devcontainer CLI would then skip `postStartCommand`. The script itself runs on
+`.python-version`'s interpreter, which `uv run` has already downloaded, so in
+practice that install fetches only the baseline's. It passes `--no-bin`: without
+it uv links bare `python3.9` and `python3.X` into `~/.local/bin`, which would put
+the frozen 3.9 on PATH; only the tooling venv belongs there.
+`test_installs_every_venv_python_before_the_builds` guards the ordering.
 
 `from __future__ import annotations` is at the top of `phase2.py`, so type
 hints can use 3.10+ syntax (`X | None`, etc.) — they're evaluated lazily.
@@ -417,10 +420,10 @@ bundle. Two files, split by who consumes them:
 - **`requirements.yml`** — runtime deps of the playbook (`community.general`
   for `osx_defaults`/`flatpak`, `geerlingguy.mac` for the dock role). Installed
   by `phase2.install_galaxy_requirements()` on every user host, by
-  `post-create.sh`, and by CI's `pre-commit` + `molecule` jobs.
+  `post_create.py`, and by CI's `pre-commit` + `molecule` jobs.
 - **`requirements-dev.yml`** — test-only deps (`community.docker`,
   `ansible.posix`, both needed by molecule's docker driver, not by any role).
-  Installed by `post-create.sh` and CI's `molecule` job only. **Deliberately
+  Installed by `post_create.py` and CI's `molecule` job only. **Deliberately
   not installed by `phase2.py`** — a dotfiles bootstrap has no business
   downloading a Docker collection it never uses. Don't "simplify" by folding
   it into `requirements.yml`.
@@ -692,7 +695,7 @@ Configs:
   excluded.
 
 Run locally via `./tests/run pre-commit` (devcontainer; every tool lives in the
-`~/.venv-tooling` uv venv `post-create.sh` builds, alongside ansible-core and
+`~/.venv-tooling` uv venv `post_create.py` builds, alongside ansible-core and
 the requirements-file collections — see "Galaxy collections come from
 requirements files, not a bundle"). Every pre-commit hook is `repo: local` /
 `language: system`, running those same venv binaries — so `pyproject.toml`'s
@@ -718,7 +721,7 @@ two runs — see "Two pytest runs"), and molecule (per-role Ansible scenarios).
 Lint runs as a fourth suite (`./tests/run pre-commit`); see the section above.
 
 Run them from the devcontainer (`bats` comes from `.devcontainer/Dockerfile`;
-`.devcontainer/post-create.sh` builds the uv venvs holding pytest, pre-commit,
+`.devcontainer/post_create.py` builds the uv venvs holding pytest, pre-commit,
 molecule, ansible-lint, and yamllint, from `pyproject.toml` + `uv.lock`).
 
 ```sh
@@ -864,13 +867,14 @@ installed a current Python. So pytest runs twice, split by directory:
   so the baseline tests can't pass on the tooling Python by mistake.
 - **Tooling run** — `tests/python/tooling/`: `tests/run`, CI/Renovate/config
   layout, role-file shape checks, role `library/` modules and `module_utils/`,
-  `.devcontainer/regenerate_devcontainer_lock.py`, `tools/warn_unless_ci.py`,
+  the `.devcontainer/` scripts, `tools/warn_unless_ci.py`,
   `tools/changed_paths_gate.py`, and `roles/homebrew/molecule/image_tag.py`.
   Role modules run under Ansible's interpreter (on a host, the Python of
   Homebrew's `ansible`, as `group_vars/all.yml` sets it), never
   `/usr/bin/python3`; the lock script, the wrapper, the gate and the image-tag
-  script run only on a CI runner's `python3` and in the devcontainer. So the 3.9
-  pin covers none of them. Plus `unnatural-designs-agent-tools/tests/`
+  script run only on a CI runner's `python3` and in the devcontainer, and the
+  devcontainer's `initialize.py` on a host with a current Python (see "Devcontainer
+  host plumbing"). So the 3.9 pin covers none of them. Plus `unnatural-designs-agent-tools/tests/`
   (kept in the plugin's folder so it extracts unchanged). The plugin's scripts
   run on a bootstrapped host, whose `python3` is Homebrew's (a dependency of
   the `ansible` phase 2 installs, ahead of `/usr/bin` once `.zprofile` runs
@@ -1528,7 +1532,7 @@ leave every Claude Code session failing to load a marketplace that no longer exi
   resolution), not `include_role` — so the collection must be installed
   locally before `ansible-playbook --syntax-check` works. The normal
   install path handles this automatically; the devcontainer runs the
-  same `ansible-galaxy collection install` in `post-create.sh`; for
+  same `ansible-galaxy collection install` in `post_create.py`; for
   ad-hoc host invocations of `ansible-playbook` outside phase 2, run
   the galaxy install once by hand. The trade is deliberate: parse-time
   resolution catches a missing/renamed/version-skewed collection at

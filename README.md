@@ -162,8 +162,8 @@ overlay rooted somewhere other than the default path.
 ## Tests
 
 Run them from the devcontainer — see [Dev environment](#dev-environment)
-below. `.devcontainer/post-create.sh` installs bats, pytest, pre-commit,
-molecule, yamllint, and ansible-lint, so no host-side setup is needed.
+below. `.devcontainer/post_create.py` installs bats, pytest, pre-commit,
+molecule, yamllint, and ansible-lint, so none of them is needed on the host.
 
 ```bash
 ./tests/run                         # everything (python + bash + pre-commit + molecule)
@@ -172,7 +172,7 @@ molecule, yamllint, and ansible-lint, so no host-side setup is needed.
 ./tests/run bash                    # bats only
 ./tests/run pre-commit              # every pre-commit hook, failing as CI does
 ./tests/run molecule                # molecule per-role scenarios (needs docker)
-pre-commit run --all-files          # run hooks manually (installed by post-create.sh)
+pre-commit run --all-files          # run hooks manually (installed by post_create.py)
 ```
 
 The pre-commit hooks come in two kinds. Fixers (trailing whitespace, final
@@ -221,6 +221,11 @@ bats, pytest, and pre-commit pre-installed.
 It builds on a shared base image published by
 [Syndic/unnatural_designs](https://github.com/Syndic/unnatural_designs), which
 carries the host plumbing (worktree git resolution, host timezone, commit signing).
+
+The host needs Docker, git and a `python3` of 3.10 or newer: the hook that runs before
+the container exists is a Python script. macOS's own `/usr/bin/python3` is 3.9, so
+install a newer one, for example with `brew install python`, and put it ahead on `PATH`.
+
 Open in VS Code with "Reopen in Container", or drive it from the CLI:
 
 ```bash
