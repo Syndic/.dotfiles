@@ -2,6 +2,16 @@
 name: wrap-up
 description: Wrap up a session whose work is done, before it is archived. Report its loose ends, or, if there are none, archive the sessions it started and remove its devcontainer, merged branch and review report. Also fast-forward the repo's main worktree and offer to delete review reports other sessions left behind.
 disable-model-invocation: true
+# Narrows a pre-approved `delete_artifact` to this session's review report: see the
+# plugin README, "Deleting the report without a prompt".
+hooks:
+  PreToolUse:
+    - matcher: "mcp__claude-artifacts__delete_artifact"
+      hooks:
+        - type: command
+          command: >-
+            python3 "${CLAUDE_PLUGIN_ROOT}/scripts/report_delete_guard.py"
+            || { echo "report_delete_guard.py didn't run, so the delete is blocked" >&2; exit 2; }
 ---
 
 Wrap up this session. Part A is about this session's work: report its loose ends,
@@ -9,8 +19,9 @@ or clean up if there are none. Part B is upkeep that isn't about this session, s
 it runs every time, whatever Part A found. Run Part A first.
 
 Invoking this skill is the user's request for every step below except B2, so don't
-ask before each one. The app may still show its own prompt for archiving a session
-or deleting an artifact.
+ask before each one. The app may still show its own prompt for archiving a session.
+Deleting this session's review report (A3.3) is pre-approved for the turn this skill
+is invoked in; the app asks the user before deleting any other artifact.
 
 Script: `${CLAUDE_PLUGIN_ROOT}/scripts/dev_cleanup.py`, run with `python3` on the
 host. Its `--folder` scope finds what belongs to this checkout and decides what is
@@ -126,7 +137,9 @@ for the report.
    "The review report" says what that is). Call `list_artifacts` with `query` `What changed`, and
    find the user's own (`mine`) artifact titled `<repo>#<number> — What changed`,
    for this repo and this session's PR. Delete it with `delete_artifact`. If there
-   is none, say there was nothing to delete.
+   is none, say there was nothing to delete. If the call is blocked because
+   `report_delete_guard.py` didn't run, leave the report and keep that for the
+   report: don't delete it some other way.
 
 ## Part B: upkeep
 

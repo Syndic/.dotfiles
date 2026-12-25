@@ -203,6 +203,29 @@ file that doesn't match it. The script adds the folder to `.git/info/exclude`, g
 file for one clone, which is never committed. Otherwise the untracked files would make the
 worktree look like it holds unsaved work; ignored files are deleted with the worktree.
 
+### Deleting the report without a prompt
+
+Running `wrap-up` is the user's request to delete that session's report, so the skill's
+frontmatter answers the app's delete confirmation for it, in two parts that only work
+together:
+
+- `allowed-tools` pre-approves `mcp__claude-artifacts__delete_artifact`. The grant ends with
+  the turn that invoked the skill, which is the turn step A3.3 runs in. The reports left
+  behind (B2) are deleted in a later turn, after the user picks them, so each of those still
+  gets the app's prompt.
+- A `PreToolUse` hook, `scripts/report_delete_guard.py`, narrows that grant to one artifact.
+  It stays silent, which lets the grant stand, only when the call's slug is the one a
+  `.implement-work-item/pr-<number>.json` in the session's checkout records under `artifact`.
+  For any other artifact it answers `ask`, which puts the app's prompt back. It never allows
+  or denies a call itself. A skill's hooks stay for the rest of the conversation, where
+  answering `ask` changes nothing: without the grant the app asks anyway.
+
+The guard fails toward the prompt: a state file it can't read, a report whose slug was never
+recorded, or a session whose working directory has left the checkout all count as another
+artifact. If the script can't run at all, the hook's command exits 2, which blocks the
+delete rather than letting the grant through unchecked.
+`test_wrap_up_never_pre_approves_a_delete_without_the_guard` holds the two parts together.
+
 ## Fast-forwarding a main worktree
 
 Any skill in this plugin may rely on this rule. A skill may run

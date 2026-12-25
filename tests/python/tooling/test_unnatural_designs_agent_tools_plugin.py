@@ -67,3 +67,38 @@ def test_skill_frontmatter_names_its_directory(skill_dir: Path) -> None:
     meta = _frontmatter(skill_dir / "SKILL.md")
     assert meta.get("name") == skill_dir.name
     assert meta.get("description")
+
+
+DELETE_ARTIFACT = "mcp__claude-artifacts__delete_artifact"
+
+
+def _allowed_tools(meta: dict) -> list[str]:
+    """`allowed-tools` as a list: Claude Code takes a YAML list, or a string split on commas."""
+    value = meta.get("allowed-tools", [])
+    return value if isinstance(value, list) else [rule.strip() for rule in value.split(",")]
+
+
+def _guard_commands(meta: dict) -> list[str]:
+    """Commands of the PreToolUse hooks whose matcher is exactly `delete_artifact`."""
+    entries = (meta.get("hooks") or {}).get("PreToolUse", [])
+    return [hook["command"] for entry in entries if entry.get("matcher") == DELETE_ARTIFACT
+            for hook in entry["hooks"] if hook.get("type") == "command"]
+
+
+@pytest.mark.parametrize("skill_dir", SKILL_DIRS, ids=lambda p: p.name)
+def test_wrap_up_never_pre_approves_a_delete_without_the_guard(skill_dir: Path) -> None:
+    """`delete_artifact` is permanent, and `allowed-tools` would pre-approve it for every
+    artifact; only the guard hook narrows that to the session's own review report. A
+    guard that can't run has to block (exit 2), or the grant would stand unchecked."""
+    meta = _frontmatter(skill_dir / "SKILL.md")
+    commands = _guard_commands(meta)
+    if skill_dir.name == "wrap-up":
+        assert len(commands) == 1
+    if any("delete_artifact" in rule or rule.startswith("mcp__claude-artifacts")
+           for rule in _allowed_tools(meta)):
+        assert skill_dir.name == "wrap-up"
+        assert commands
+    for command in commands:
+        script = re.search(r'"\$\{CLAUDE_PLUGIN_ROOT\}/(scripts/\S+\.py)"', command)
+        assert script and (PLUGIN_ROOT / script.group(1)).is_file(), command
+        assert re.search(r"\|\| \{ .*exit 2; \}$", command), command
