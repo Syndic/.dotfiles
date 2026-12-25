@@ -1,6 +1,7 @@
 ---
 name: wrap-up
 description: Wrap up a session whose work is done, before it is archived. Report its loose ends, or, if there are none, archive the sessions it started and remove its devcontainer, merged branch and review report. Also fast-forward the repo's main worktree and offer to delete review reports other sessions left behind.
+allowed-tools: mcp__claude-artifacts__delete_artifact
 disable-model-invocation: true
 # Narrows a pre-approved `delete_artifact` to this session's review report: see the
 # plugin README, "Deleting the report without a prompt".
