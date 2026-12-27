@@ -16,14 +16,16 @@ unchanged.
 - **`implement-work-item`**: implements a triaged work item. It checks that the plugin and its
   own skill text are current, starts two review sessions, the correctness reviewer and the
   cleanup reviewer, then checks the branch and devcontainer. It has a subagent check the work
-  item's claims against the code, and stops to ask about any ambiguity before coding. It opens
-  a PR, hands it to both reviewers, and iterates with them until both agree, bringing
-  disagreements to the user. Once they agree, it publishes a review report for the merge review
-  (see "The review report") and notifies the user. It fixes CI failures the PR causes and
-  surfaces unrelated ones to the user rather than fixing them in the PR. It never merges; the
-  user does, after their own review. It turns on Auto-fix with `mcp__ccd_pr__set_monitor` and
-  publishes the report with `mcp__claude-artifacts__publish_files`; in auto mode, add both
-  tools to `permissions.allow` or the calls can be denied.
+  item's claims against the code, and stops to ask about any ambiguity before coding. If the
+  work is too big for one PR, it proposes splitting it into sub-issues at the same stop (see
+  "Splitting a work item"). It opens a PR, hands it to both reviewers, and iterates with them
+  until both agree, bringing disagreements to the user. Once they agree, it publishes a review
+  report for the merge review (see "The review report") and notifies the user. It fixes CI
+  failures the PR causes and surfaces unrelated ones to the user rather than fixing them in the
+  PR. It never merges; the user does, after their own review. It turns on Auto-fix with
+  `mcp__ccd_pr__set_monitor` and publishes the report with
+  `mcp__claude-artifacts__publish_files`; in auto mode, add both tools to `permissions.allow`
+  or the calls can be denied.
 - **`correctness-review-work-item`**: the **correctness reviewer**. It judges whether the PR
   correctly and completely addresses the work item: it runs `/code-review --comment`, reads
   changed docs as a newcomer would, re-checks each round's fixes, and replies to and resolves
@@ -80,8 +82,9 @@ reply started. Both reviewers get the same handoff, in three parts:
    including any stale check they accepted. Each reviewer runs its preflight's plugin and skill
    checks and waits.
 2. **Once the ambiguity gate passes,** a message with the claim check, the implementer's
-   preflight result and the user's later decisions. Each reviewer writes a `Reading:` of the
-   work item (its skill says what that holds), which Round 1 checks the PR against.
+   preflight result, the user's later decisions and, after a split, the slice this PR
+   implements. Each reviewer writes a `Reading:` of the work item (its skill says what that
+   holds), which Round 1 checks the PR against.
 3. **Once the PR is open,** a message with its number and head SHA. Each reviewer runs its
    branch and devcontainer checks, then Round 1.
 
@@ -170,6 +173,26 @@ and both reviewers' verdicts coming back; Round 1 is the reviewers' first pass.
   conversation: say those in its session.
 - **Escalation.** The implementer keeps a separate count of `VERDICT: <n> OPEN` rounds per
   reviewer; three in a row from one reviewer goes to the user.
+
+## Splitting a work item
+
+A PR opens at close to its final size, since review rounds add little to it. So
+`implement-work-item` controls size before it writes any code, by splitting a large work item
+into **slices**. Its **Splitting the work item** section has the limits and the slicing rules.
+
+- **Each slice is a sub-issue with its own run,** not one of several PRs for the same issue.
+  One work item then still means one PR, so the correctness reviewer can go on judging whether
+  the PR covers the whole work item.
+- **Dependent slices wait for a merge** rather than stacking. Where a repo squash-merges and
+  requires up-to-date branches, each merge in a stack forces a rebase of every PR above it.
+  Slices that don't block each other can run at the same time.
+- **Two triggers.** Line count alone misses a PR that adds little but mixes several decisions
+  with a large removal, so holding separately mergeable changes is a trigger too. The line
+  limits are estimates to tune, not measured thresholds.
+- **The size is checked again before the push,** because the first figure is a guess made
+  before the code exists.
+- **The user approves the slices** before any issue is created. The implementer writes them, so
+  the correctness reviewer checks them against the original work item.
 
 ## The review report
 

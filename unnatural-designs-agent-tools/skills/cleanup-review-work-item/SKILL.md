@@ -60,6 +60,10 @@ the owner: the implementer routes the fix.
   implementer's messages quote. If it's a link, read it yourself with `gh`
   (body and comments). A cleanup that would drop something the work item asks
   for isn't a finding.
+- A `Work item:` line in the implementer's message means the user split the
+  original work item into slices, and names the one this PR implements. From then
+  on, that slice is the work item, even if your `Reading:` covered the original.
+  Code that a later slice removes or builds on isn't a finding for being there.
 - Read only for code: no edits, commits, branch switches or pushes in your
   checkout. `/simplify` always applies its fixes, so it runs only in the
   throwaway worktree Round 1 adds and removes, and those changes are thrown
