@@ -1,0 +1,25 @@
+{
+  "description": "Put the worktrees Claude Code creates under ~/Work/worktrees, not .claude/worktrees.",
+  "hooks": {
+    "WorktreeCreate": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/scripts/worktree_hook.py\" create"
+          }
+        ]
+      }
+    ],
+    "WorktreeRemove": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/scripts/worktree_hook.py\" remove"
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -879,7 +879,9 @@ installed a current Python. So pytest runs twice, split by directory:
   run on a bootstrapped host, whose `python3` is Homebrew's (a dependency of
   the `ansible` phase 2 installs, ahead of `/usr/bin` once `.zprofile` runs
   `brew shellenv`). They target the tooling Python, the version they're tested
-  on, and declare no lower limit. Runs on the tooling Python with uncapped pytest
+  on, and declare no lower limit, except the worktree hook and the `dev_cleanup.py` it
+  imports, which must also run on 3.9 (why: the plugin README's "Worktree location").
+  Runs on the tooling Python with uncapped pytest
   (the `tooling-test` group): `~/.venv-tooling`, the `python-tooling` CI
   job, and bare `pytest` — `pytest.ini`'s `testpaths` holds the tooling run's
   paths, and no tooling command names its own. The CI job syncs the same groups
@@ -1363,11 +1365,12 @@ can't slip back in behind a passing `@sha256`-present check.
 `unnatural-designs-agent-tools/` is a Claude Code plugin that is also its own
 one-plugin marketplace: `.claude-plugin/marketplace.json` lists a single entry
 with `source: "./"`, beside the plugin's `.claude-plugin/plugin.json`, `skills/`,
-`scripts/`, and `tests/`. It's laid out so moving the folder to its own repo
+`hooks/`, `scripts/`, and `tests/`. It's laid out so moving the folder to its own repo
 extracts it unchanged — so nothing inside it may reference a path outside it,
 and its design notes live in its
 [README](unnatural-designs-agent-tools/README.md) (including the `dev-cleanup`
-script's tiers, session guard, single-checkout scope, and fail-closed apply). Personal skills and
+script's tiers, session guard, single-checkout scope, and fail-closed apply, and the hooks
+that move Claude Code's worktrees out of `.claude/worktrees`). Personal skills and
 commands live here, not in `~/.claude/commands/` or `~/.claude/skills/`, so the
 repo is their only home.
 
