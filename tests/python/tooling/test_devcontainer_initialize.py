@@ -1,7 +1,4 @@
-"""Tests for .devcontainer/initialize.sh. See CLAUDE.md "Devcontainer host plumbing".
-
-They run on the container's bash 5, so they don't show that the script works on macOS's 3.2.
-"""
+"""Tests for .devcontainer/initialize.sh. See CLAUDE.md "Devcontainer host plumbing"."""
 import shlex
 import shutil
 import subprocess
@@ -64,6 +61,7 @@ class Host:
     def __init__(self, root: Path) -> None:
         self.workspace, self.home, self._bin = root / "ws", root / "home", root / "bin"
         self.devcontainer = self.workspace / ".devcontainer"
+        self.plumbing = self.devcontainer / ".git-plumbing"
         self._log = root / "calls"
         for directory in (self.devcontainer, self.home, self._bin):
             directory.mkdir(parents=True)
@@ -75,8 +73,9 @@ class Host:
         self.env = {"PATH": str(self._bin), "HOME": str(self.home), "GIT_CONFIG_NOSYSTEM": "1"}
 
     def stub(self, tool: str, prints: str = "") -> None:
-        """Put a `tool` on PATH that records its call and prints `prints`."""
+        """Put a `tool` on PATH, in place of any real one, that records its call and prints `prints`."""
         stub = self._bin / tool
+        stub.unlink(missing_ok=True)  # writing through the link would overwrite the real tool
         stub.write_text(
             f'#!/bin/sh\necho "{tool} $*" >>{shlex.quote(str(self._log))}\necho {shlex.quote(prints)}\n'
         )
@@ -116,15 +115,41 @@ def test_presents_a_bare_host_with_fallbacks_and_reruns_cleanly(host: Host) -> N
 
     common = host.devcontainer / ".host-git-common"
     assert common.readlink().samefile(host.workspace / ".git")
-    assert (host.devcontainer / ".git-plumbing/host-git-common-path").read_text() == f"{common.readlink()}\n"
-    assert (host.devcontainer / ".git-plumbing/host-timezone").read_text().endswith("\n")
-    assert (host.devcontainer / ".git-plumbing/host-gitconfig").read_text() == ""
+    assert (host.plumbing / "host-git-common-path").read_text() == f"{common.readlink()}\n"
+    assert (host.plumbing / "host-gitconfig").read_text() == ""
     assert (host.devcontainer / ".host-known-hosts").readlink() == host.home / ".ssh/known_hosts"
     assert (host.home / ".ssh/known_hosts").read_text() == ""
     assert _mode(host.home / ".ssh") == 0o700
     signers = host.devcontainer / ".host-allowed-signers"
-    assert signers.readlink() == host.devcontainer / ".git-plumbing/empty-allowed-signers"
+    assert signers.readlink() == host.plumbing / "empty-allowed-signers"
     assert signers.read_text() == ""
+
+
+def test_replaces_a_link_to_another_git_dir(host: Host, tmp_path: Path) -> None:
+    """Following the old link instead would write a link inside the directory it points to."""
+    host.git_init()
+    other = tmp_path / "other"
+    other.mkdir()
+    link = host.devcontainer / ".host-git-common"
+    link.symlink_to(other)
+
+    host.initialize()
+
+    assert link.readlink().samefile(host.workspace / ".git")
+    assert list(other.iterdir()) == []
+
+
+@pytest.mark.parametrize(("localtime", "zone"), [
+    ("/usr/share/zoneinfo/Europe/Berlin", "Europe/Berlin"),
+    ("/usr/share/zoneinfo/../../etc/passwd", ""),
+])
+def test_presents_the_sanitized_host_timezone(host: Host, localtime: str, zone: str) -> None:
+    host.git_init()
+    host.stub("readlink", localtime)
+
+    host.initialize()
+
+    assert (host.plumbing / "host-timezone").read_text() == f"{zone}\n"
 
 
 def test_presents_the_files_the_host_configures(host: Host, tmp_path: Path) -> None:
@@ -140,7 +165,7 @@ def test_presents_the_files_the_host_configures(host: Host, tmp_path: Path) -> N
 
     host.initialize()
 
-    assert (host.devcontainer / ".git-plumbing/host-gitconfig").read_text() == gitconfig
+    assert (host.plumbing / "host-gitconfig").read_text() == gitconfig
     assert (host.devcontainer / ".host-known-hosts").readlink() == known_hosts
     assert known_hosts.read_text() == "github.com key\n"
     assert _mode(ssh_dir) == 0o755, "an existing directory keeps its mode"
@@ -154,7 +179,7 @@ def test_gitconfig_snapshot_always_has_the_source_mode(host: Host, mode: int, ex
     host.git_init()
     (host.home / ".gitconfig").write_text("[user]\n")
     (host.home / ".gitconfig").chmod(mode)
-    snapshot = host.devcontainer / ".git-plumbing/host-gitconfig"
+    snapshot = host.plumbing / "host-gitconfig"
     if existing_snapshot:
         snapshot.parent.mkdir()
         snapshot.write_text("old\n")
