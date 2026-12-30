@@ -245,9 +245,9 @@ Concrete consequences:
   installs, macOS defaults — all are Ansible-native. Phase 2 should stay thin.
 
 **`install.sh` and `.devcontainer/initialize.sh` are the only shell scripts.** They
-have one reason in common, timing: each runs on a host before the step that supplies
-Python. `install.sh` runs before phase 1 has installed one, and `initialize.sh` before
-the container that carries one exists. Nothing else has that reason. Logic goes instead:
+have one reason in common, timing: each starts on a host that may have no usable
+Python. `install.sh` is what installs one, and `initialize.sh` runs before the container
+that carries one exists. Nothing else has that reason. Logic goes instead:
 
 - **Bootstrap and uninstall code in the baseline environment:** stdlib-only,
   3.9-compatible Python, tested in the baseline run.
@@ -260,8 +260,9 @@ Acceptable shell: an argv `command` task, a `subprocess` argv list without
 command (neither a redirect such as `>> "$GITHUB_OUTPUT"` nor a `\` line
 continuation makes it two, but a comment line does: put step comments above
 `run:`),
-Dockerfile `RUN` lines, and running a third-party installer that ships
-only as a shell script (Homebrew's install and uninstall scripts). `home_source/`
+Dockerfile `RUN` lines, running a third-party installer that ships
+only as a shell script (Homebrew's install and uninstall scripts), and the test
+helper that sources `initialize.sh` to call its functions. `home_source/`
 is the user's shell configuration, not project code, and is out of scope.
 
 `tests/python/tooling/test_no_shell_scripts.py` enforces this.
@@ -876,8 +877,8 @@ installed a current Python. So pytest runs twice, split by directory:
   Homebrew's `ansible`, as `group_vars/all.yml` sets it), never
   `/usr/bin/python3`; the lock script, the wrapper, the gate and the image-tag
   script run only on a CI runner's `python3` and in the devcontainer. So the 3.9
-  pin covers none of them. `.devcontainer/initialize.sh` is bash, tested here by
-  running it and by sourcing it to call its functions. Plus `unnatural-designs-agent-tools/tests/`
+  pin covers none of them. The tests of `.devcontainer/initialize.sh`, which is
+  bash, are here too. Plus `unnatural-designs-agent-tools/tests/`
   (kept in the plugin's folder so it extracts unchanged). The plugin's scripts
   run on a bootstrapped host, whose `python3` is Homebrew's (a dependency of
   the `ansible` phase 2 installs, ahead of `/usr/bin` once `.zprofile` runs

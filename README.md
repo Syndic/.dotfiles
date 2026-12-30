@@ -223,7 +223,8 @@ It builds on a shared base image published by
 carries the host plumbing (worktree git resolution, host timezone, commit signing).
 
 The host needs only Docker, git, and either VS Code with the Dev Containers extension or
-the `devcontainer` CLI.
+the `devcontainer` CLI. Without Docker Desktop, it also needs `sudo`, to create a placeholder
+for the ssh-agent socket.
 
 Open in VS Code with "Reopen in Container", or drive it from the CLI:
 
