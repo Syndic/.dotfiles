@@ -222,9 +222,8 @@ It builds on a shared base image published by
 [Syndic/unnatural_designs](https://github.com/Syndic/unnatural_designs), which
 carries the host plumbing (worktree git resolution, host timezone, commit signing).
 
-The host needs Docker, git and a `python3` of 3.10 or newer: the hook that runs before
-the container exists is a Python script. macOS's own `/usr/bin/python3` is 3.9, so
-install a newer one, for example with `brew install python`, and put it ahead on `PATH`.
+The host needs only Docker, git, and either VS Code with the Dev Containers extension or
+the `devcontainer` CLI.
 
 Open in VS Code with "Reopen in Container", or drive it from the CLI:
 

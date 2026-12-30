@@ -386,7 +386,7 @@ def test_devcontainer_hooks_run_the_base_image_plumbing_first_and_fail_loud() ->
 def test_devcontainer_binds_ssh_files_with_the_intended_writability() -> None:
     """known_hosts is writable so a host accepted in-container writes through to the host;
     allowed_signers is read-only because nothing should write the trust set. Both bind from
-    the `.host-*` symlinks initialize.py writes, so devcontainer.json names no host path."""
+    the `.host-*` symlinks initialize.sh writes, so devcontainer.json names no host path."""
     by_target = {
         dict(part.split("=", 1) for part in m.split(",") if "=" in part)["target"]: m
         for m in devcontainer_config()["mounts"]

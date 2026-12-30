@@ -22,14 +22,14 @@
   },
   // Presents host state in the shape the base image's plumbing consumes — see
   // CLAUDE.md "Devcontainer host plumbing".
-  "initializeCommand": ["python3", ".devcontainer/initialize.py"],
+  "initializeCommand": [".devcontainer/initialize.sh"],
   "mounts": [
     // Docker follows the symlink host-side, so this static source resolves
     // to wherever the real git common dir lives without env vars.
     "source=${localWorkspaceFolder}/.devcontainer/.host-git-common,target=/host-git-common,type=bind",
     // Forward host ssh-agent for signed commits.
     "source=/run/host-services/ssh-auth.sock,target=/run/host-services/ssh-auth.sock,type=bind",
-    // Same symlink-source trick: initialize.py points these at the host's real files.
+    // Same symlink-source trick: initialize.sh points these at the host's real files.
     // known_hosts is writable so a host accepted in-container lands on the host. Appends
     // only: a temp+rename rewrite (`ssh-keygen -R`) fails EBUSY on a single-file bind.
     "source=${localWorkspaceFolder}/.devcontainer/.host-known-hosts,target=/home/vscode/.ssh/known_hosts,type=bind",
