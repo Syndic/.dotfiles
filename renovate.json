@@ -76,6 +76,13 @@
       "matchUpdateTypes": ["minor"],
       "groupName": "ansible-core release",
       "groupSlug": "ansible-core-minor"
+    },
+    {
+      "description": "Raise the devcontainer's minimum git only to releases 45 days old, so the base image has time to pick them up, and in a PR of its own: it stays red while the base is behind. Must follow the catch-all. See CLAUDE.md's 'Dependency updates' section.",
+      "matchPackageNames": ["git/git"],
+      "minimumReleaseAge": "45 days",
+      "groupName": "devcontainer minimum git",
+      "groupSlug": "devcontainer-min-git"
     }
   ],
   "customManagers": [
@@ -105,6 +112,16 @@
         "# renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+)\\s*\\nrequires-python = \"==(?<currentValue>\\d+\\.\\d+)\\.\\*\""
       ],
       "versioningTemplate": "docker"
+    },
+    {
+      "customType": "regex",
+      "description": "Track the smoke job's minimum git from git's own tags (`v2.56.1`). See CLAUDE.md's 'Dependency updates' section.",
+      "managerFilePatterns": ["/^\\.github/workflows/devcontainer\\.yml$/"],
+      "matchStrings": [
+        "# renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+)\\s*\\n\\s*min_git=(?<currentValue>\\S+)"
+      ],
+      "extractVersionTemplate": "^v(?<version>.+)$",
+      "versioningTemplate": "semver"
     }
   ]
 }
