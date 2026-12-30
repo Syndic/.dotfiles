@@ -76,6 +76,9 @@ there rather than a copy here. What is local to this repo:
   `ARG BASE_IMAGE` override shape — nothing here would set the override.
   `test_devcontainer_from_shared_base_image_with_tag_and_digest` guards the
   reference.
+- **The container's git is the base image's.** No feature or Dockerfile layer here
+  installs one. The smoke job in `devcontainer.yml` sets the oldest version it
+  accepts (`min_git`); "Dependency updates" covers how Renovate raises it.
 - **Both container hooks run `/usr/local/bin/devcontainer-plumbing` first.** Its
   inputs are `PLUMBING_*` values in `devcontainer.json`'s `containerEnv`, so both
   get the same ones. **`PLUMBING_REQUIRE_GIT_CHECKOUT=1`** makes a workspace with no
@@ -111,7 +114,8 @@ inside the container every sibling looks missing, and it drops them all.
 both hooks stamped, the three git config values, `~/.ssh` at mode 700, and the
 two binds' writability. Nothing in this repo produces any of those, so together
 they prove the `FROM` took effect and both hooks ran it. It also asserts `gh` is
-*not* on PATH (see "Use the devcontainer for dev tooling"). The `git config --file`
+*not* on PATH (see "Use the devcontainer for dev tooling") and that the `git` on
+PATH meets the minimum version. The `git config --file`
 form skips repo discovery, which would trip git's dubious-ownership check (the
 runner uid differs from the container uid).
 
@@ -127,7 +131,7 @@ derived locks on Renovate's PRs. `Syndic/unnatural_designs`'s
 
 `.devcontainer/devcontainer-lock.json` pins each devcontainer *feature*
 (`version` + `resolved` digest + `integrity`), keyed by the **exact reference
-string including the tag** (`ghcr.io/devcontainers/features/git:1.3.7`).
+string including the tag** (`ghcr.io/devcontainers/features/docker-in-docker:4.1.3`).
 Renovate's `devcontainer` manager rewrites that tag on an upgrade but never
 touches the lock — Mend-hosted Renovate can't run `postUpgradeTasks`. Left
 alone, every Renovate devcontainer PR lands with a stale lock.
@@ -150,9 +154,9 @@ fresh resolution against the committed lock:
   reference — never re-pin it, so nothing can flap).
 - Adopt the freshly-resolved entry for a key absent from the committed lock.
   Because the tag is part of the key, a Renovate version bump is a **key swap**:
-  the new `…/git:1.3.8` is absent from the committed lock (which still holds
-  `…/git:1.3.7`), so it's adopted; the old key, absent from the fresh
-  resolution, is dropped.
+  the new `…/docker-in-docker:4.1.4` is absent from the committed lock (which
+  still holds `…/docker-in-docker:4.1.3`), so it's adopted; the old key, absent
+  from the fresh resolution, is dropped.
 - `serialize` = `json.dumps(indent=2) + "\n"`, which reproduces the CLI's lock
   format byte-for-byte, so regenerated and CLI-written locks diff cleanly.
 
@@ -1202,9 +1206,9 @@ Two things about the rule are load-bearing:
   groups into the batch — and is overridden by every rule after it. A
   grouping rule that can match minor or patch and sits after the catch-all
   is a **carve-out**: it deliberately pulls those updates back out of the
-  batch (today, Python minors, pre-1.0 minors and ansible-core minors —
-  below). Every carve-out must come after the catch-all; one placed ahead of
-  it is silently inert. Rules that set no
+  batch (today, Python minors, pre-1.0 minors, ansible-core minors and the
+  devcontainer's minimum git — below). Every carve-out must come after the
+  catch-all; one placed ahead of it is silently inert. Rules that set no
   `groupName` (`enabled`, `allowedVersions`, …) can go anywhere.
   `test_renovate_carve_outs_follow_the_catch_all` selects rules by
   shape (sets a `groupName`, can match `minor` or `patch` — no
@@ -1221,9 +1225,9 @@ a batch of routine bumps.
 
 The trade-off accepted: one bad dependency blocks the rest of the batch.
 When a class of update is known to block it, that class gets a carve-out
-rather than the batch being dismantled. Each carve-out takes only minors, and a
-carved-out dependency's patches stay in the batch until it has a newer minor
-out. From then until that minor merges, Renovate proposes only the minor
+rather than the batch being dismantled. Each carve-out but the minimum git's takes
+only minors, and a carved-out dependency's patches stay in the batch until it has a
+newer minor out. From then until that minor merges, Renovate proposes only the minor
 (`separateMinorPatch` is off), so a patch to the pinned version doesn't reach the
 batch.
 
@@ -1257,6 +1261,18 @@ and a porting guide, but Renovate classes it `minor`. The rule matches the
 package by name, since no version pattern gives it away. `ansible-lint` and
 `molecule` stay in the batch: if a release of either needs a newer ansible-core
 than the pin, the batch fails until the ansible-core PR merges.
+
+**The devcontainer's minimum git is carved out**, every update type, into a
+`devcontainer-min-git` PR. `min_git` in `devcontainer.yml` isn't a pin: the base
+image decides which git the container gets, and the smoke job fails if that is older
+than the minimum. A `customManager` reads the minimum, and Renovate raises it to the
+newest stable `git/git` tag that is at least 45 days old (`minimumReleaseAge`), which
+gives Microsoft's Debian image and then the shared base time to pick the release up.
+If the base is still behind by then, that PR's smoke job fails while `main` stays
+green. A red PR is the intended signal that the container's git is getting old: leave
+it open until a newer base lands, rather than lowering the minimum or installing git
+here. `test_renovate_raises_the_minimum_git_in_its_own_pr_after_45_days` guards the
+wiring, and `test_devcontainer_smoke_test_refuses_an_old_git` runs the check.
 
 **`ignorePaths` is `config:recommended`'s**, which skips everything under
 `tests/`. `test_renovate_file_patterns_reach_files_ignore_paths_keep` fails if a

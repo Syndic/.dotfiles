@@ -401,6 +401,23 @@ def test_devcontainer_binds_ssh_files_with_the_intended_writability() -> None:
 
 
 _SMOKE_REFUSES_GH = re.compile(r"^( *)if command -v gh >/dev/null; then$.*?^\1fi$", re.MULTILINE | re.DOTALL)
+_SMOKE_REFUSES_OLD_GIT = re.compile(r"^( *)min_git=\S+$.*?^\1fi$", re.MULTILINE | re.DOTALL)
+
+
+def _smoke_block(pattern: re.Pattern) -> str:
+    """The part of devcontainer.yml's smoke test `pattern` finds, dedented."""
+    block = pattern.search((REPO_ROOT / ".github" / "workflows" / "devcontainer.yml").read_text())
+    assert block is not None, f"devcontainer.yml's smoke test has nothing matching {pattern.pattern}"
+    return textwrap.dedent(block.group(0))
+
+
+def _run_smoke_block(script: str, path: str) -> subprocess.CompletedProcess:
+    """Run it under the smoke test's shell options, with `path` as PATH."""
+    bash = shutil.which("bash")  # resolved up front: `path` may not carry it
+    assert bash is not None
+    return subprocess.run(
+        [bash, "-euo", "pipefail", "-c", script], capture_output=True, text=True, env={"PATH": path}
+    )
 
 
 @pytest.mark.parametrize("with_gh", [False, True])
@@ -413,22 +430,34 @@ def test_devcontainer_smoke_test_refuses_gh(tmp_path: Path, with_gh: bool) -> No
         gh.write_text("#!/bin/sh\n")
         gh.chmod(0o755)
 
-    block = _SMOKE_REFUSES_GH.search((REPO_ROOT / ".github" / "workflows" / "devcontainer.yml").read_text())
-    assert block is not None, "devcontainer.yml's smoke test no longer refuses gh"
-    bash = shutil.which("bash")  # resolved up front: the PATH below doesn't carry it
-    assert bash is not None
-    done = subprocess.run(
-        [bash, "-euo", "pipefail", "-c", textwrap.dedent(block.group(0))],
-        capture_output=True,
-        text=True,
-        env={"PATH": str(tmp_path)},
-    )
+    done = _run_smoke_block(_smoke_block(_SMOKE_REFUSES_GH), str(tmp_path))
 
     if with_gh:
         assert done.returncode != 0
         assert "belongs on the host" in done.stderr
     else:
         assert done.returncode == 0, done.stderr
+
+
+@pytest.mark.parametrize(
+    ("version", "accepted"),
+    [("2.47.3", False), ("2.9.0", False), ("2.55.0", True), ("2.55.1", True), ("2.100.0", True), ("3.0.0", True)],
+)
+def test_devcontainer_smoke_test_refuses_an_old_git(tmp_path: Path, version: str, accepted: bool) -> None:
+    """The smoke test fails when the first `git` on PATH is older than `min_git`. The minimum is
+    fixed here, so a Renovate bump doesn't move the cases."""
+    git = tmp_path / "git"
+    git.write_text(f"#!/bin/sh\necho 'git version {version}'\n")
+    git.chmod(0o755)
+
+    script = re.sub(r"^min_git=\S+$", "min_git=2.55.0", _smoke_block(_SMOKE_REFUSES_OLD_GIT), flags=re.MULTILINE)
+    done = _run_smoke_block(script, f"{tmp_path}:{os.environ['PATH']}")
+
+    if accepted:
+        assert done.returncode == 0, done.stderr
+    else:
+        assert done.returncode != 0
+        assert f"git on PATH is {version}, older than the minimum 2.55.0" in done.stderr
 
 
 def test_renovate_custom_manager_tracks_molecule_images() -> None:
@@ -812,6 +841,30 @@ def test_renovate_carves_ansible_core_minors_out_of_the_batch() -> None:
         assert placed == (True, group), f"{update_type}: {placed}"
 
 
+def test_renovate_raises_the_minimum_git_in_its_own_pr_after_45_days() -> None:
+    """A customManager reads the smoke test's minimum git, and its updates wait 45 days and stay
+    out of the batch, majors included. See CLAUDE.md "Dependency updates"."""
+    config = _renovate_config()
+    workflow = ".github/workflows/devcontainer.yml"
+    pins = _custom_manager_pins(config, workflow)
+    assert len(pins) == 1, pins
+    manager, pin = pins[0]
+    assert (pin["datasource"], pin["depName"]) == ("github-tags", "git/git")
+    assert re.fullmatch(r"\d+\.\d+\.\d+", pin["currentValue"]), pin
+    # Tags are `v2.56.1`; semver makes `v2.98.0-rc2` a prerelease, which Renovate skips.
+    assert manager["versioningTemplate"] == "semver"
+    extract = re.compile(manager["extractVersionTemplate"].replace("(?<", "(?P<"))
+    assert extract.search("v2.56.1")["version"] == "2.56.1"
+
+    rules = config["packageRules"]
+    aged = [r for r in rules if "minimumReleaseAge" in r]
+    assert [(r["matchPackageNames"], r["minimumReleaseAge"]) for r in aged] == [(["git/git"], "45 days")]
+    dep = {**pin, "packageName": "git/git", "manager": "custom.regex", "packageFile": workflow}
+    for update_type in ("patch", "minor", "major"):
+        placed = _renovate_group_for(rules, {**dep, "updateType": update_type})
+        assert placed == (True, "devcontainer minimum git"), f"{update_type}: {placed}"
+
+
 def test_precommit_hooks_run_the_pinned_venv_tools() -> None:
     """A remote `repo:` + `rev:` hook builds its own env, pinned apart from
     pyproject.toml's groups (and with ansible-core unpinned), so local and CI
@@ -931,6 +984,19 @@ def test_ci_baseline_python_matches_the_devcontainer() -> None:
     assert venvs == [["uv", "venv", "--no-project", "--python", ci[0], str(Path.home() / ".venv-baseline")]]
 
 
+def _custom_manager_pins(config: dict, path: str) -> list:
+    """(customManager, captured groups) for every pin renovate.json's customManagers find in
+    the tracked file at `path`."""
+    text = (REPO_ROOT / path).read_text()
+    return [
+        (manager, m.groupdict())
+        for manager in config["customManagers"]
+        if any(_manager_pattern_matches(p, path) for p in manager["managerFilePatterns"])
+        for match_string in manager["matchStrings"]
+        for m in re.finditer(match_string.replace("(?<", "(?P<"), text)
+    ]
+
+
 def test_ci_uv_matches_the_devcontainer_and_renovate_tracks_it() -> None:
     """Every workflow's setup-uv `version:` equals the devcontainer's uv tag and
     has exactly one Renovate owner: a docker customManager, with the
@@ -946,16 +1012,9 @@ def test_ci_uv_matches_the_devcontainer_and_renovate_tracks_it() -> None:
     setup_uv_steps = 0
     pins = []
     for path in workflows:
-        rel = path.relative_to(REPO_ROOT).as_posix()
-        text = path.read_text()
-        setup_uv_steps += text.count("uses: astral-sh/setup-uv@")
-        for manager in config["customManagers"]:
-            if not any(_manager_pattern_matches(p, rel) for p in manager["managerFilePatterns"]):
-                continue
-            for match_string in manager["matchStrings"]:
-                for m in re.finditer(match_string.replace("(?<", "(?P<"), text):
-                    if m.group("depName") == "ghcr.io/astral-sh/uv":
-                        pins.append((manager, m.groupdict()))
+        setup_uv_steps += path.read_text().count("uses: astral-sh/setup-uv@")
+        found = _custom_manager_pins(config, path.relative_to(REPO_ROOT).as_posix())
+        pins += [(manager, pin) for manager, pin in found if pin["depName"] == "ghcr.io/astral-sh/uv"]
 
     assert setup_uv_steps, "no workflow uses setup-uv"
     assert len(pins) == setup_uv_steps, "a setup-uv step lacks a tracked `version:` pin"

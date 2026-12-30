@@ -5,13 +5,9 @@
     "context": ".."
   },
   "features": {
-    "ghcr.io/devcontainers/features/common-utils:2.7.2": {
-      "installZsh": true,
-      "configureZshAsDefaultShell": false,
-      "upgradePackages": false
-    },
-    // No `python` feature: post_create.py uses uv (see CLAUDE.md "Python 3.9 pin").
-    "ghcr.io/devcontainers/features/git:1.3.8": {},
+    // No `python` or `git` feature: post_create.py uses uv (see CLAUDE.md "Python 3.9
+    // pin"), and git is the base image's (see "Devcontainer host plumbing").
+
     // Self-contained dockerd for molecule scenarios — docker-outside-of-docker
     // triggers an apt-module deserialization failure on the geerlingguy debian
     // images (likely namespace/cgroup interaction). moby: false picks

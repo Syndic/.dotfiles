@@ -2,9 +2,9 @@
 name: Devcontainer
 
 # Build the devcontainer and smoke-test the toolchain it ships. Catches breakage from
-# Renovate-driven bumps to the Debian base, the `features` block (git/docker-in-docker/
-# etc.), the pinned `uv` image, the uv project post_create.py syncs, or the apt `bats`
-# install in the Dockerfile before someone hits it locally.
+# Renovate-driven bumps to the shared base image, the docker-in-docker feature, the pinned
+# `uv` image, the uv project post_create.py syncs, or the apt `bats` install in the
+# Dockerfile before someone hits it locally. Also fails once the base's git is too old.
 # The workflow always runs so the status check always reports — a trigger-level `paths:`
 # filter would skip the workflow entirely on unrelated PRs, leaving a required check
 # permanently pending. Path filtering happens inside the job instead.
@@ -86,6 +86,14 @@ jobs:
             # An explicit `if`, since `! command -v` would not trip `set -e`.
             if command -v gh >/dev/null; then
               echo "gh is on PATH in the image; it belongs on the host" >&2
+              exit 1
+            fi
+            # The oldest git the base image may supply: CLAUDE.md "Dependency updates".
+            # renovate: datasource=github-tags depName=git/git
+            min_git=2.55.0
+            git_version="$(git --version | cut -d' ' -f3)"
+            if ! printf '%s\n' "$min_git" "$git_version" | sort -C -V; then
+              echo "git on PATH is $git_version, older than the minimum $min_git" >&2
               exit 1
             fi
             test -x /usr/local/bin/devcontainer-plumbing
