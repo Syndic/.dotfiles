@@ -1,4 +1,5 @@
-"""`install.sh` is the project's only shell; see CLAUDE.md "The two-language split is intentional"."""
+"""The project's only shell is what the allowlists below name; see CLAUDE.md "The two-language split is
+intentional"."""
 from __future__ import annotations
 
 import ast
@@ -37,6 +38,11 @@ DEVCONTAINER_LIFECYCLE_KEYS = (
 # Shell that stays; the value says why.
 PERMANENT_SHELL = {
     "install.sh: shell script": "phase 1 runs before Python is usable",
+    ".devcontainer/initialize.sh: shell script":
+        "runs on the host before the container that supplies Python exists, and the host may have none",
+    'tests/python/tooling/test_devcontainer_initialize.py: '
+    '["bash", "-c", \'source "$1"; shift; "$@"\', "_", str(SCRIPT), *call]':
+        "calling one of initialize.sh's functions means sourcing it in a shell",
     'phase2.py: ["/bin/bash", "-c", install_script]': "Homebrew ships its installer only as a bash script",
     'uninstall.py: ["/bin/bash", "-c", script, "uninstall.sh", "--force"]':
         "Homebrew ships its uninstaller only as a bash script",
@@ -295,7 +301,7 @@ def test_live_tree_has_no_shell_beyond_the_allowlists() -> None:
     allowlist = {**PERMANENT_SHELL, **PENDING_PORTS}
     unexpected, stale = unexpected_and_stale(live_findings(), list(allowlist))
     assert not unexpected, (
-        "Shell outside install.sh; see CLAUDE.md \"The two-language split is intentional\" for where "
+        "Shell no allowlist names; see CLAUDE.md \"The two-language split is intentional\" for where "
         "this logic goes instead:\n" + "\n".join(unexpected)
     )
     assert not stale, "Gone, so delete from PERMANENT_SHELL / PENDING_PORTS:\n" + "\n".join(

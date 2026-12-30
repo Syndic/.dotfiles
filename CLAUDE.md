@@ -79,16 +79,17 @@ there rather than a copy here. What is local to this repo:
 - **Both container hooks run `/usr/local/bin/devcontainer-plumbing` first.** Its
   inputs are `PLUMBING_*` values in `devcontainer.json`'s `containerEnv`, so both
   get the same ones. **`PLUMBING_REQUIRE_GIT_CHECKOUT=1`** makes a workspace with no
-  git common dir a bootstrap failure here, so `initialize.py` and the container side
+  git common dir a bootstrap failure here, so `initialize.sh` and the container side
   both fail loud on it. `postCreateCommand` runs `post_create.py`. `postStartCommand`
   is only the plumbing call; the signing bridge runs from the image at the
   `post-start` verb.
   `test_devcontainer_hooks_run_the_base_image_plumbing_first_and_fail_loud`
   guards both hooks.
-- **`.devcontainer/initialize.py` is the host stub**, per-consumer by design
-  (shared code shouldn't run on a developer's host). It runs on the host's `python3`,
-  whose minimum version README "Dev environment" gives, so it's standard-library only
-  but not held to 3.9.
+- **`.devcontainer/initialize.sh` is the host stub**, per-consumer by design
+  (shared code shouldn't run on a developer's host). It's bash so that starting the
+  container needs no Python on the host (see "The two-language split is intentional"),
+  and it must work on macOS's `/bin/bash` 3.2. The tests run on the container's bash 5,
+  so after changing it, also run it on a Mac with `/bin/bash .devcontainer/initialize.sh`.
   It writes `.git-plumbing/` and the `.host-*` symlinks `devcontainer.json` binds:
   the git common dir, `known_hosts` (writable, found via `ssh -G`), and the
   file `gpg.ssh.allowedSignersFile` names (read-only).
@@ -96,7 +97,7 @@ there rather than a copy here. What is local to this repo:
   the binds; `tests/python/tooling/test_devcontainer_initialize.py` covers the
   script.
 - **The agent-socket bind is Docker-Desktop-specific.** Elsewhere (CI runners,
-  plain Docker) `initialize.py` `sudo touch`es a placeholder at
+  plain Docker) `initialize.sh` `sudo touch`es a placeholder at
   `/run/host-services/ssh-auth.sock` so the bind succeeds; agent forwarding
   doesn't work there, which the smoke job doesn't need.
 
@@ -243,8 +244,10 @@ Concrete consequences:
   Ansible roles, not phase 2.** Cert install, dotfile symlinks, package
   installs, macOS defaults — all are Ansible-native. Phase 2 should stay thin.
 
-**`install.sh` is the only shell script.** Timing is bash's only reason to
-exist here, and nothing else has it. Logic goes instead:
+**`install.sh` and `.devcontainer/initialize.sh` are the only shell scripts.** They
+have one reason in common, timing: each starts on a host that may have no usable
+Python. `install.sh` is what installs one, and `initialize.sh` runs before the container
+that carries one exists. Nothing else has that reason. Logic goes instead:
 
 - **Bootstrap and uninstall code in the baseline environment:** stdlib-only,
   3.9-compatible Python, tested in the baseline run.
@@ -257,8 +260,9 @@ Acceptable shell: an argv `command` task, a `subprocess` argv list without
 command (neither a redirect such as `>> "$GITHUB_OUTPUT"` nor a `\` line
 continuation makes it two, but a comment line does: put step comments above
 `run:`),
-Dockerfile `RUN` lines, and running a third-party installer that ships
-only as a shell script (Homebrew's install and uninstall scripts). `home_source/`
+Dockerfile `RUN` lines, running a third-party installer that ships
+only as a shell script (Homebrew's install and uninstall scripts), and the test
+helper that sources `initialize.sh` to call its functions. `home_source/`
 is the user's shell configuration, not project code, and is out of scope.
 
 `tests/python/tooling/test_no_shell_scripts.py` enforces this.
@@ -872,9 +876,9 @@ installed a current Python. So pytest runs twice, split by directory:
   Role modules run under Ansible's interpreter (on a host, the Python of
   Homebrew's `ansible`, as `group_vars/all.yml` sets it), never
   `/usr/bin/python3`; the lock script, the wrapper, the gate and the image-tag
-  script run only on a CI runner's `python3` and in the devcontainer, and the
-  devcontainer's `initialize.py` on a host with a current Python (see "Devcontainer
-  host plumbing"). So the 3.9 pin covers none of them. Plus `unnatural-designs-agent-tools/tests/`
+  script run only on a CI runner's `python3` and in the devcontainer. So the 3.9
+  pin covers none of them. The tests of `.devcontainer/initialize.sh`, which is
+  bash, are here too. Plus `unnatural-designs-agent-tools/tests/`
   (kept in the plugin's folder so it extracts unchanged). The plugin's scripts
   run on a bootstrapped host, whose `python3` is Homebrew's (a dependency of
   the `ansible` phase 2 installs, ahead of `/usr/bin` once `.zprofile` runs
