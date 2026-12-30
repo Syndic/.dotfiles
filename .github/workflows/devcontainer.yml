@@ -90,7 +90,7 @@ jobs:
             fi
             # The oldest git the base image may supply: CLAUDE.md "Dependency updates".
             # renovate: datasource=github-tags depName=git/git
-            min_git=2.55.0
+            min_git=99.0.0
             git_version="$(git --version | cut -d' ' -f3)"
             if ! printf '%s\n' "$min_git" "$git_version" | sort -C -V; then
               echo "git on PATH is $git_version, older than the minimum $min_git" >&2
