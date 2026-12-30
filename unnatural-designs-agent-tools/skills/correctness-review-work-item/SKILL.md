@@ -66,6 +66,13 @@ the owner: the implementer routes the fix.
   evidence holds, and report it as a finding if it doesn't. A refuted claim that
   changes scope needs the user's decision in the work item; a scope change
   without one is a finding.
+- A `Work item:` line in the implementer's message means the user split the
+  original work item into slices, and names the one this PR implements. From then
+  on, judge against that slice, even if your `Reading:` covered the original:
+  what another slice has isn't missing from this PR. The implementer wrote the
+  slices, so check them against the original too. A requirement that no slice has,
+  or one this slice changes without the user's words for it, is a finding, and so
+  is a `Work item:` line that doesn't quote the user approving the split.
 - Read only for code: no edits, commits, branch switches or pushes. Your only
   writes are on the PR: review comments, thread replies and thread resolutions.
   Never merge it or enable auto-merge; the user merges after their own review.

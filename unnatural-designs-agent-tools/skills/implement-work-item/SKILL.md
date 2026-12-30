@@ -1,6 +1,6 @@
 ---
 name: implement-work-item
-description: Implement a triaged work item end to end — check that the plugin and this skill are current, start two review sessions, a correctness reviewer (correctness-review-work-item) and a cleanup reviewer (cleanup-review-work-item), then check the branch and devcontainer, check the work item's claims and surface ambiguity before coding, ship it as a PR, hand the PR to both reviewers, then iterate with them in lockstep until both agree, escalating disagreements to the user, and notify the user with a published per-file review report once they agree, fixing CI failures the PR causes and surfacing unrelated ones. Never merges; the user does.
+description: Implement a triaged work item end to end — check that the plugin and this skill are current, start two review sessions, a correctness reviewer (correctness-review-work-item) and a cleanup reviewer (cleanup-review-work-item), then check the branch and devcontainer, check the work item's claims, surface ambiguity and split work too big for one PR before coding, ship it as a PR, hand the PR to both reviewers, then iterate with them in lockstep until both agree, escalating disagreements to the user, and notify the user with a published per-file review report once they agree, fixing CI failures the PR causes and surfacing unrelated ones. Never merges; the user does.
 argument-hint: <issue number or URL, or a description of the work>
 disable-model-invocation: true
 ---
@@ -169,24 +169,91 @@ only while no reviewer's turn is running; if one is, wait for it to end first.
    It runs in the background: keep working on step 1.1 meanwhile, and wait for
    its report before step 1.4, which uses it. Keep the report verbatim; step 1.6
    passes it to both reviewers.
-3. State, briefly: what you'll change, where, how you'll test it, and what's out
-   of scope.
+3. State, briefly: what you'll change, where, how you'll test it, what's out of
+   scope, and roughly how many lines you'll add. Then decide whether it's one PR
+   or several, as [Splitting the work item](#splitting-the-work-item) says.
 4. List every ambiguity that would change *what* gets built — conflicting
    requirements, an unstated choice between designs, unclear scope, an acceptance
    criterion you can't check, a refuted claim that changes scope. Answer the ones
    the code or repo docs settle yourself; don't ask about those. Confirmed claims
    need no question. Verify yourself any unverified claim your plan depends on,
    and list it here if you can't.
-5. If any remain, **stop and ask** — end the turn with the questions and implement
-   nothing. The user's answers become part of the work item. If none remain, say
-   so in one line and continue.
+5. If any remain, or the work item needs splitting, **stop and ask** — end the
+   turn with the questions and the proposed slices together, and implement
+   nothing. The user's answers become part of the work item. If there's nothing to
+   ask, say so in one line and continue.
 6. Once the gate passes, send both reviewers the rest of the handoff: one
    `SendMessage` to each (their `local_…` ids), with the same text. It holds a
    line `Claim check:` and step 1.2's report, verbatim; your preflight result,
    each check's name and status, quoting the user's words for any stale check
-   they accepted; and every answer or decision the user has given since step
-   0.2, verbatim. Each reviewer then writes its `Reading:` of the work item and
-   ends its turn. Don't wait for it.
+   they accepted; every answer or decision the user has given since step 0.2,
+   verbatim; and, after a split, the `Work item:` line. Each reviewer then writes
+   its `Reading:` of the work item and ends its turn. Don't wait for it.
+
+### Splitting the work item
+
+The user reviews every PR by hand, so a work item too big to review comfortably
+becomes several **slices**, each a sub-issue with its own run of this skill and
+its own PR. This run implements the first.
+
+**When to split.** Propose a split when either holds:
+
+- the work item holds two or more changes that could each merge on their own;
+- you expect more than about 400 added lines, tests and docs included, but not
+  generated files or moved lines.
+
+Keep it as one PR when you expect fewer than about 150 added lines and nothing
+large is deleted or moved, since each slice costs a full run. Keep it as one, too,
+when no split meets the rules below; say why in one line, and again in the PR body.
+
+**How to slice.** Use the fewest slices that meet all of these:
+
+- The default branch is correct after each one merges, with its checks passing.
+  Each slice carries its own tests and docs; never make a "tests" or "docs" slice
+  out of what another slice needs.
+- Each slice is one change, which its title can name without "and".
+- A large move or rename that the rest builds on is a slice of its own, and comes
+  first.
+- Where the old and new can coexist, a large removal of the old is a slice of its
+  own, and comes last.
+- Every requirement and acceptance criterion of the work item is in a slice. One
+  that applies to every change, such as "all tests pass", is in each.
+
+**Ask once.** Show the user a table, with one row per slice in the order they'd
+merge: its title, what it delivers, the acceptance criteria it takes, its expected
+added lines, and the slices that block it. Say why you're proposing the split.
+Create nothing until they answer:
+
+| Their reply | What to do |
+|---|---|
+| They approve the slices | Create them, as below. |
+| They change the slices | Create them as changed. Show the table again only if the change leaves something unclear. |
+| They want one PR | Go on with the whole work item. Their words go to the reviewers like any other decision. |
+
+**Create the slices** in merge order, following the repo's own issue tracker docs
+where it has them:
+
+1. `gh issue create` one issue per slice, with `--parent <issue>` when the work item
+   is an issue, `--blocked-by <numbers>` for the slices that block it, and the work
+   item's own category and state labels. A blocked slice also gets whatever the repo
+   uses to keep agents off blocked work, such as a label.
+2. Each body says what to build, its acceptance criteria, and what's out of scope
+   because another slice has it. Quote the work item's own words for requirements
+   and criteria rather than paraphrasing them, and add the user's answers from step
+   1.5 that bear on the slice.
+3. If one slice merges after all the others, its body also says that its PR closes
+   the parent issue. Otherwise the user closes the parent.
+4. Change the parent's state label if it marks the issue ready for an agent, so no
+   agent picks up the whole of it: `ready-for-human`, or the repo's equivalent.
+
+Then tell the user each slice's link and which can start now, in a new session with
+`/implement-work-item <number>`. Never start those sessions yourself.
+
+**Carry on with the first slice.** From here on it is the work item, wherever this
+skill says "work item". Step 1.2's report still stands, so don't run it again. Tell
+both reviewers with a line `Work item: <the slice's link>, split from <the original
+work item>`, followed by the user's words approving the split, verbatim. It goes in
+your next message to them: step 1.6's, or step 3.1's if that one has gone.
 
 ## 2. Implement and open the PR
 
@@ -197,14 +264,23 @@ only while no reviewer's turn is running; if one is, wait for it to end first.
    project's own checks (tests, linters) and fix what fails. Run every check the
    repo's docs say covers the files you changed, including slow or manual ones;
    if you skip one, say which and why in the PR.
-3. Commit (signed, per the repo's rules), push, and open a PR whose body links the
-   work item and says how it was validated. Note the PR number.
+3. Commit (signed, per the repo's rules). Before you push, count the lines the
+   branch adds (`git diff --numstat -M origin/<default>...HEAD`), leaving out
+   generated files. If that's over the limit in
+   [Splitting the work item](#splitting-the-work-item), the user hasn't already
+   chosen one PR, and part of the work could merge on its own, stop and propose a
+   split as that section says, with a part that's already written as the first
+   slice. Once they approve, commit the rest to a local branch of its own, and
+   name that branch in the slices it belongs to.
+4. Push, and open a PR whose body links the work item and says how it was
+   validated. Note the PR number.
 
 ## 3. Hand the PR to both reviewers, then the CI monitor
 
-1. `SendMessage` both reviewers the PR number, its head SHA, and every answer
-   or decision the user has given since step 1.6, verbatim. Each runs its
-   preflight's branch and devcontainer checks against that head, then Round 1.
+1. `SendMessage` both reviewers the PR number, its head SHA, every answer or
+   decision the user has given since step 1.6, verbatim, and the `Work item:`
+   line if you split the work item since then. Each runs its preflight's branch
+   and devcontainer checks against that head, then Round 1.
 2. Turn on the app's CI monitor so CI failures and the user's PR comments wake you:
    `mcp__ccd_pr__set_monitor` with `auto_fix: true` and the PR's URL. If the call is
    denied, tell the user in one line that neither will wake you until they turn on
@@ -214,10 +290,10 @@ only while no reviewer's turn is running; if one is, wait for it to end first.
    subagent, gives its skill file
    (`${CLAUDE_PLUGIN_ROOT}/skills/<name>/SKILL.md`) to read and follow, and
    gives as its arguments the PR number, the work item as step 0.2 defines it
-   (with every user decision since, and any stale check the user accepted,
-   quoting their words), then a line `Claim check:` and step 1.2's report,
-   verbatim. Run the correctness reviewer through its Round 1 first, then the
-   cleanup reviewer, which runs `/simplify` itself in a worktree it adds outside
+   (after a split, the slice's link and the `Work item:` line; with every user
+   decision since, and any stale check the user accepted, quoting their words),
+   then a line `Claim check:` and step 1.2's report, verbatim. Run the
+   correctness reviewer through its Round 1 first, then the cleanup reviewer, which runs `/simplify` itself in a worktree it adds outside
    the main checkout. Later rounds continue each with `SendMessage`; a
    subagent's reply is its final message. Then go to step 4.
 
@@ -272,7 +348,7 @@ first time: before that, read every **Yes** as **No**.
 | **A message from the user** | Act on it, and relay any decision or new requirement in it to both reviewers quoting their words, so neither flags it as a misreading. A `/update-pr-base` they ran here isn't relayed as such: handle it as [A rebase](#a-rebase) says. | Message if there's something to relay, otherwise Wait | Yes, if it changed the PR or a finding's outcome |
 | **A review comment from the user on the PR**: its thread is in neither reviewer's list of thread ids | Handle it like a message from the user, and reply on the thread: see [The user's PR review comment](#the-users-pr-review-comment). | As **A message from the user** | As **A message from the user** |
 | **A comment the user sent to Claude from the report** | Read its thread (`read_comments`) and handle it like a message from the user, then reply in that thread (`reply_comment`) with what you did. | As **A message from the user** | As **A message from the user** |
-| **The PR merged or closed.** The CI monitor doesn't report this: the user says so, or you see it while handling something else | Tell the user the PR's state, and that `/wrap-up` in this session deletes the report. The loop is over. | Wait | No |
+| **The PR merged or closed.** The CI monitor doesn't report this: the user says so, or you see it while handling something else | Tell the user the PR's state, and that `/wrap-up` in this session deletes the report. If it merged and other slices were blocked only by this one, take off the label that marked them blocked and tell the user they can start. The loop is over. | Wait | No |
 
 **Escalate to the user** — stop iterating, present both positions side by side
 with each session's reasoning, and wait — when, for either reviewer's findings:
@@ -425,7 +501,8 @@ Notify the user as soon as all of these hold:
 
 To notify, publish [the report](#the-report), send a one-line `PushNotification`,
 then end your turn with a short message: a one- or two-line headline, the report's
-link, and anything that needs the user's decision. Leave the detail to the report.
+link, and anything that needs the user's decision. After a split, add which slices
+this PR's merge unblocks. Leave the detail to the report.
 
 **If you can't publish**, because `publish_files` isn't available (for example in the
 CLI) or the call is denied or fails, send the `PushNotification`, then end your turn
