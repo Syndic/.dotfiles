@@ -1263,14 +1263,14 @@ package by name, since no version pattern gives it away. `ansible-lint` and
 than the pin, the batch fails until the ansible-core PR merges.
 
 **The devcontainer's minimum git is carved out**, every update type, into a
-`devcontainer-min-git` PR. `min_git` in `devcontainer.yml` isn't a pin: the base
-image decides which git the container gets, and the smoke job fails if that is older
-than the minimum. A `customManager` reads the minimum, and Renovate raises it to the
-newest stable `git/git` tag that is at least 45 days old (`minimumReleaseAge`), which
-gives Microsoft's Debian image and then the shared base time to pick the release up.
-If the base is still behind by then, that PR's smoke job fails while `main` stays
-green. A red PR is the intended signal that the container's git is getting old: leave
-it open until a newer base lands, rather than lowering the minimum or installing git
+`devcontainer-min-git` PR. `min_git` is a minimum, not a pin (see "Devcontainer host
+plumbing"). A `customManager` reads it, and Renovate raises it to the newest stable
+`git/git` tag that is at least 45 days old (`minimumReleaseAge`). The shared base is
+built on Microsoft's Debian devcontainer image, so the wait gives first that image and
+then the shared base time to pick the release up. If the base is still behind by then,
+that PR's smoke job fails while `main` stays green. A red PR is the intended signal that
+the container's git is getting old: leave it open until Renovate's digest bump brings in
+a newer base (see "Base image pins"), rather than lowering the minimum or installing git
 here. `test_renovate_raises_the_minimum_git_in_its_own_pr_after_45_days` guards the
 wiring, and `test_devcontainer_smoke_test_refuses_an_old_git` runs the check.
 

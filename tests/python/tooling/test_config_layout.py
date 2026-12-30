@@ -853,16 +853,13 @@ def test_renovate_raises_the_minimum_git_in_its_own_pr_after_45_days() -> None:
     assert re.fullmatch(r"\d+\.\d+\.\d+", pin["currentValue"]), pin
     # Tags are `v2.56.1`; semver makes `v2.98.0-rc2` a prerelease, which Renovate skips.
     assert manager["versioningTemplate"] == "semver"
-    extract = re.compile(manager["extractVersionTemplate"].replace("(?<", "(?P<"))
-    assert extract.search("v2.56.1")["version"] == "2.56.1"
+    assert _renovate_regex(manager["extractVersionTemplate"]).search("v2.56.1")["version"] == "2.56.1"
 
-    rules = config["packageRules"]
-    aged = [r for r in rules if "minimumReleaseAge" in r]
-    assert [(r["matchPackageNames"], r["minimumReleaseAge"]) for r in aged] == [(["git/git"], "45 days")]
     dep = {**pin, "packageName": "git/git", "manager": "custom.regex", "packageFile": workflow}
     for update_type in ("patch", "minor", "major"):
-        placed = _renovate_group_for(rules, {**dep, "updateType": update_type})
-        assert placed == (True, "devcontainer minimum git"), f"{update_type}: {placed}"
+        settings = _renovate_settings_for(config["packageRules"], {**dep, "updateType": update_type})
+        placed = (settings.get("enabled", True), settings.get("groupName"), settings.get("minimumReleaseAge"))
+        assert placed == (True, "devcontainer minimum git", "45 days"), f"{update_type}: {placed}"
 
 
 def test_precommit_hooks_run_the_pinned_venv_tools() -> None:
@@ -984,6 +981,11 @@ def test_ci_baseline_python_matches_the_devcontainer() -> None:
     assert venvs == [["uv", "venv", "--no-project", "--python", ci[0], str(Path.home() / ".venv-baseline")]]
 
 
+def _renovate_regex(pattern: str) -> re.Pattern:
+    """A Renovate (JavaScript) regex compiled for Python: `(?<name>` becomes `(?P<name>`."""
+    return re.compile(pattern.replace("(?<", "(?P<"))
+
+
 def _custom_manager_pins(config: dict, path: str) -> list:
     """(customManager, captured groups) for every pin renovate.json's customManagers find in
     the tracked file at `path`."""
@@ -993,7 +995,7 @@ def _custom_manager_pins(config: dict, path: str) -> list:
         for manager in config["customManagers"]
         if any(_manager_pattern_matches(p, path) for p in manager["managerFilePatterns"])
         for match_string in manager["matchStrings"]
-        for m in re.finditer(match_string.replace("(?<", "(?P<"), text)
+        for m in _renovate_regex(match_string).finditer(text)
     ]
 
 
@@ -1077,7 +1079,7 @@ def test_python_version_is_the_one_tooling_python_pin() -> None:
     assert not setup_python, f"setup-python adds a second tooling-Python pin: {setup_python}"
 
 
-# Rule keys _renovate_group_for models; a rule using any other match* key fails the test,
+# Rule keys _renovate_settings_for models; a rule using any other match* key fails the test,
 # so the model can't silently skip a constraint.
 _MODELED_MATCHERS = {
     "matchManagers": "manager",
@@ -1090,22 +1092,27 @@ _MODELED_MATCHERS = {
 }
 
 
-def _renovate_group_for(rules: list, dep: dict) -> tuple:
-    """(enabled, groupName) Renovate's packageRules give one update: rules apply in
-    order, last writer wins."""
-    enabled, group = True, None
+def _renovate_settings_for(rules: list, dep: dict) -> dict:
+    """The settings Renovate's packageRules give one update: rules apply in order, last
+    writer wins."""
+    settings = {}
     for rule in rules:
         keys = {k for k in rule if k.startswith("match")}
         unknown = keys - set(_MODELED_MATCHERS) - {"matchCurrentVersion"}
-        assert not unknown, f"extend _renovate_group_for for {sorted(unknown)}"
+        assert not unknown, f"extend _renovate_settings_for for {sorted(unknown)}"
         if any(dep.get(field) not in rule[key] for key, field in _MODELED_MATCHERS.items() if key in rule):
             continue
         current = rule.get("matchCurrentVersion")
         if current and not re.search(current.strip("/"), dep["currentValue"]):
             continue
-        enabled = rule.get("enabled", enabled)
-        group = rule.get("groupName", group)
-    return enabled, group
+        settings.update((k, v) for k, v in rule.items() if k not in keys and k != "description")
+    return settings
+
+
+def _renovate_group_for(rules: list, dep: dict) -> tuple:
+    """(enabled, groupName) Renovate's packageRules give one update."""
+    settings = _renovate_settings_for(rules, dep)
+    return settings.get("enabled", True), settings.get("groupName")
 
 
 def test_renovate_groups_tooling_python_bumps_with_the_python_minor_carve_out() -> None:
